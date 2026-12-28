@@ -1,0 +1,838 @@
+package com.chess4me.app.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FirstPage
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.automirrored.filled.LastPage
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.chess4me.app.data.MoveQuality
+import com.chess4me.app.data.PgnLoader
+import com.chess4me.app.data.ReviewEngine
+import com.chess4me.app.ui.theme.Accent
+import com.chess4me.app.ui.theme.Surface
+import com.chess4me.app.ui.theme.SurfaceElevated
+import com.github.bhlangonijr.chesslib.Side
+import kotlin.math.ceil
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReviewScreen(viewModel: ReviewViewModel) {
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var pgnText by remember { mutableStateOf("") }
+
+    val openPgnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.onSuccess { text ->
+                if (text != null) {
+                    pgnText = text
+                    viewModel.loadPgn(text)
+                }
+            }.onFailure { e ->
+                viewModel.setShowPgnDialog(true)
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Chess4Me", fontWeight = FontWeight.Bold)
+                        Text("Game Review · Stockfish 19", fontSize = 11.sp, color = Accent)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Surface,
+                    titleContentColor = Color.White
+                ),
+                actions = {
+                    IconButton(onClick = { viewModel.setShowPgnDialog(true) }) {
+                        Icon(Icons.Default.UploadFile, contentDescription = "Import PGN")
+                    }
+                    if (ui.game != null) {
+                        IconButton(onClick = { viewModel.toggleFlip() }) {
+                            Icon(Icons.Default.Flip, contentDescription = "Flip board")
+                        }
+                    }
+                    IconButton(onClick = { viewModel.setShowSettings(true) }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Engine settings")
+                    }
+                    IconButton(onClick = { viewModel.setShowLicense(true) }) {
+                        Icon(Icons.Default.Description, contentDescription = "License")
+                    }
+                }
+            )
+
+            val game = ui.game
+            if (game == null) {
+                WelcomeScreen(
+                    onImport = { viewModel.setShowPgnDialog(true) },
+                    onSample = { viewModel.loadPgn(it.pgn) }
+                )
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().weight(1f)) {
+                    val landscape = maxWidth > maxHeight * 1.1f
+                    if (landscape) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            BoardColumn(viewModel, ui, modifier = Modifier.weight(1.05f))
+                            SidePanel(viewModel, ui, modifier = Modifier.weight(0.95f))
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            BoardColumn(viewModel, ui, modifier = Modifier.weight(1.12f))
+                            SidePanel(viewModel, ui, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (ui.showPgnDialog) {
+            PgnDialog(
+                text = pgnText,
+                onTextChange = { pgnText = it },
+                onDismiss = { viewModel.setShowPgnDialog(false) },
+                onLoad = { viewModel.loadPgn(pgnText) },
+                onPickFile = { openPgnLauncher.launch(arrayOf("*/*", "text/plain", "application/x-chess-pgn")) },
+                onSample = {
+                    pgnText = it.pgn
+                    viewModel.loadPgn(it.pgn)
+                }
+            )
+        }
+
+        if (ui.showSettings) {
+            SettingsDialog(
+                depth = ui.depth,
+                threads = ui.threads,
+                boardStyle = ui.boardStyle,
+                pieceStyle = ui.pieceStyle,
+                onDepth = { viewModel.setDepth(it) },
+                onThreads = { viewModel.setThreads(it) },
+                onBoardStyle = viewModel::setBoardStyle,
+                onPieceStyle = viewModel::setPieceStyle,
+                onDismiss = { viewModel.setShowSettings(false) }
+            )
+        }
+
+        if (ui.showLicense) {
+            LicenseDialog(onDismiss = { viewModel.setShowLicense(false) })
+        }
+
+        ui.error?.let { message ->
+            AlertDialog(
+                onDismissRequest = viewModel::clearError,
+                title = { Text("Error") },
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = viewModel::clearError) { Text("OK") } }
+            )
+        }
+
+        ui.infoMessage?.let { message ->
+            AlertDialog(
+                onDismissRequest = viewModel::clearInfo,
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = viewModel::clearInfo) { Text("OK") } }
+            )
+        }
+    }
+}
+
+@Composable
+private fun WelcomeScreen(onImport: () -> Unit, onSample: (PgnLoader.SampleGame) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("♞", fontSize = 72.sp, color = Accent)
+        Spacer(Modifier.height(8.dp))
+        Text("Chess4Me", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(
+            "Game review powered by Stockfish 19",
+            fontSize = 15.sp,
+            color = Color(0xFFB4BAC6)
+        )
+        Spacer(Modifier.height(28.dp))
+        Button(
+            onClick = onImport,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF0E1A14))
+        ) {
+            Icon(Icons.Default.UploadFile, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Import PGN or open .pgn file")
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Or try a classic game", fontSize = 13.sp, color = Color(0xFFB4BAC6))
+        Spacer(Modifier.height(8.dp))
+        PgnLoader.SAMPLE_GAMES.forEach { sample ->
+            OutlinedButton(
+                onClick = { onSample(sample) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(sample.title, fontSize = 12.sp, textAlign = TextAlign.Start)
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "Step through moves, analyze any position, and get accuracy, best moves, and mistake classifications from the bundled Stockfish 19 UCI engine. Works fully offline.",
+            fontSize = 12.sp,
+            color = Color(0xFF8E96A5),
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modifier = Modifier) {
+    val game = ui.game ?: return
+    val pos = game.positions[ui.ply]
+    val eval = ui.liveAnalysis?.whiteScore(pos.sideToMove)
+        ?: ui.analyses.getOrNull(ui.ply)?.whiteScore(pos.sideToMove)
+    val bestMove = ui.liveAnalysis?.bestMoveUci ?: ui.analyses.getOrNull(ui.ply)?.bestMoveUci
+    val lastReview = ui.reviews.firstOrNull { it.ply == ui.ply }
+    val material = ReviewEngine.materialAdvantage(game, ui.ply)
+    val whiteMat = if (material > 0) " (+$material)" else ""
+    val blackMat = if (material < 0) " (+${-material})" else ""
+
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        // Player strips
+        val stripPairs = if (ui.flipBoard) {
+            listOf(Side.BLACK to (game.black to blackMat), Side.WHITE to (game.white to whiteMat))
+        } else {
+            listOf(Side.WHITE to (game.white to whiteMat), Side.BLACK to (game.black to blackMat))
+        }
+        stripPairs.forEach { (side, info) ->
+            val (name, mat) = info
+            val isActive = pos.sideToMove == side
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (isActive) SurfaceElevated else Color.Transparent, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(if (side == Side.WHITE) Color.White else Color(0xFF22252C), RoundedCornerShape(2.dp))
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = name,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.weight(1f)
+                )
+                if (mat.isNotBlank()) {
+                    Text(mat, color = Color(0xFF9AA3B2), fontSize = 11.sp)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        BoardPanel(
+            position = pos,
+            flipped = ui.flipBoard,
+            eval = eval,
+            bestMoveUci = bestMove,
+            boardStyle = ui.boardStyle,
+            pieceStyle = ui.pieceStyle,
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        // Engine line
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val evalText = eval?.display ?: "…"
+            Text(
+                text = evalText,
+                color = if ((eval?.cp ?: 0) >= 0) Color(0xFFECEEF2) else Color(0xFFC4C9D4),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(54.dp)
+            )
+            if (ui.isAnalyzing || ui.isReviewing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = Accent
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            val bestSan = bestMove?.let { ReviewEngine.bestMoveSan(game, ui.ply, it, pos.sideToMove) }
+            val text = buildString {
+                if (bestSan != null) append("Best: $bestSan")
+                ui.liveAnalysis?.depth?.let { if (it > 0) append("  ·  d$it") }
+                if (lastReview != null && lastReview.quality != MoveQuality.BOOK) {
+                    append("  ·  ${lastReview.quality.label}")
+                }
+            }
+            Text(
+                text = text.ifBlank { "Stockfish 19" },
+                color = Color(0xFFB4BAC6),
+                fontSize = 11.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // Navigation
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { viewModel.setPly(0) }, enabled = ui.ply > 0) {
+                Icon(Icons.Default.FirstPage, contentDescription = "Start")
+            }
+            IconButton(onClick = { viewModel.step(-1) }, enabled = ui.ply > 0) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous")
+            }
+            Text(
+                text = "${ui.ply} / ${game.plies}",
+                fontSize = 12.sp,
+                color = Color(0xFFB4BAC6),
+                modifier = Modifier.width(56.dp),
+                textAlign = TextAlign.Center
+            )
+            IconButton(onClick = { viewModel.step(1) }, enabled = ui.ply < game.plies) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next")
+            }
+            IconButton(onClick = { viewModel.setPly(game.plies) }, enabled = ui.ply < game.plies) {
+                Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = "End")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidePanel(viewModel: ReviewViewModel, ui: UiState, modifier: Modifier = Modifier) {
+    val game = ui.game ?: return
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            ReviewTab.entries.forEach { tab ->
+                Tab(
+                    selected = ui.tab == tab,
+                    onClick = { viewModel.setTab(tab) },
+                    modifier = Modifier.weight(1f),
+                    text = {
+                        Text(
+                            when (tab) {
+                                ReviewTab.MOVES -> "Moves"
+                                ReviewTab.REVIEW -> "Review"
+                                ReviewTab.GRAPH -> "Graph"
+                            },
+                            fontSize = 12.sp
+                        )
+                    }
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(Surface, RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp))
+        ) {
+            when (ui.tab) {
+                ReviewTab.MOVES -> MoveListTab(game, ui, viewModel::setPly)
+                ReviewTab.REVIEW -> ReviewTabContent(ui, viewModel)
+                ReviewTab.GRAPH -> GraphTabContent(ui, viewModel::setPly)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveListTab(game: com.chess4me.app.data.LoadedGame, ui: UiState, onSelectPly: (Int) -> Unit) {
+    val movePairs = remember(game) { (0 until ceil(game.plies / 2.0).toInt()).toList() }
+    val listState = rememberLazyListState()
+    LaunchedEffect(ui.ply) {
+        if (movePairs.isNotEmpty()) {
+            listState.animateScrollToItem((ui.ply / 2).coerceIn(0, movePairs.lastIndex))
+        }
+    }
+    val reviewByPly = ui.reviews.associateBy { it.ply }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        items(movePairs) { index ->
+            val whitePly = index * 2 + 1
+            val blackPly = index * 2 + 2
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (ui.ply == whitePly || ui.ply == blackPly) SurfaceElevated else Color.Transparent)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${index + 1}.",
+                    color = Color(0xFF8E96A5),
+                    fontSize = 12.sp,
+                    modifier = Modifier.width(30.dp)
+                )
+                MoveCell(
+                    ply = whitePly,
+                    san = game.positions.getOrNull(whitePly)?.san,
+                    review = reviewByPly[whitePly],
+                    selected = ui.ply == whitePly,
+                    onClick = { onSelectPly(whitePly) },
+                    modifier = Modifier.weight(1f)
+                )
+                MoveCell(
+                    ply = blackPly,
+                    san = game.positions.getOrNull(blackPly)?.san,
+                    review = reviewByPly[blackPly],
+                    selected = ui.ply == blackPly,
+                    onClick = { onSelectPly(blackPly) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveCell(
+    ply: Int,
+    san: String?,
+    review: com.chess4me.app.data.MoveReview?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clickable { onClick() }
+            .background(if (selected) Accent.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = san ?: "",
+            color = if (selected) Color.White else Color(0xFFD7DBE3),
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+        )
+        if (review != null && review.quality.symbol.isNotEmpty()) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = review.quality.symbol,
+                color = Color(review.quality.color),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReviewTabContent(ui: UiState, viewModel: ReviewViewModel) {
+    val summary = ui.summary
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp)
+    ) {
+        if (ui.isReviewing) {
+            Text(
+                "Analyzing with Stockfish 19 · depth ${ui.depth}",
+                fontSize = 13.sp,
+                color = Color.White
+            )
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { ui.reviewProgress },
+                modifier = Modifier.fillMaxWidth(),
+                color = Accent
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "${(ui.reviewProgress * 100).toInt()}% complete",
+                fontSize = 11.sp,
+                color = Color(0xFFB4BAC6)
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { viewModel.stopReview() }) {
+                Icon(Icons.Default.Stop, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("Stop")
+            }
+            Spacer(Modifier.height(10.dp))
+        } else {
+            Button(
+                onClick = { viewModel.startReview() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF0E1A14))
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (summary == null) "Analyze Game" else "Re-analyze Game")
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        if (summary == null) {
+            Text(
+                "Analyze the whole game to get accuracy for both players, move classifications, an evaluation graph, and best-move suggestions at every position.",
+                fontSize = 12.sp,
+                color = Color(0xFFB4BAC6),
+                lineHeight = 18.sp
+            )
+            return@Column
+        }
+
+        Row(Modifier.fillMaxWidth()) {
+            AccuracyCard("White", summary.whiteAccuracy, Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            AccuracyCard("Black", summary.blackAccuracy, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Move counts", fontSize = 12.sp, color = Color(0xFFB4BAC6), fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        MoveQuality.entries.filter { it != MoveQuality.BOOK && it != MoveQuality.BEST }.forEach { q ->
+            val count = summary.counts[q] ?: 0
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(q.label, color = Color(q.color), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("$count", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        val bestCount = (summary.counts[MoveQuality.BEST] ?: 0) + (summary.counts[MoveQuality.EXCELLENT] ?: 0)
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Text("Best / Excellent", color = Color(0xFF9CCC65), fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("$bestCount", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+
+        val notable = summary.reviews.filter {
+            it.quality == MoveQuality.BLUNDER || it.quality == MoveQuality.MISTAKE || it.quality == MoveQuality.INACCURACY
+        }
+        if (notable.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("Key moments", fontSize = 12.sp, color = Color(0xFFB4BAC6), fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            notable.forEach { r ->
+                val moveNum = (r.ply + 1) / 2
+                val prefix = if (r.side == Side.WHITE) "$moveNum." else "$moveNum..."
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clickable { viewModel.setPly(r.ply) },
+                    colors = CardDefaults.cardColors(containerColor = SurfaceElevated)
+                ) {
+                    Column(Modifier.padding(8.dp)) {
+                        Text(
+                            "$prefix ${r.san}  ·  ${r.quality.label} ${r.quality.symbol}",
+                            color = Color(r.quality.color),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Eval ${r.evalBefore.display} → ${r.evalAfter.display}  ·  ${ReviewEngine.formatLoss(r.lossCp)}",
+                            color = Color(0xFFC4C9D4),
+                            fontSize = 11.sp
+                        )
+                        if (r.bestMoveSan != null) {
+                            Text("Best was ${r.bestMoveSan}", color = Accent, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccuracyCard(label: String, accuracy: Double, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = SurfaceElevated)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, fontSize = 11.sp, color = Color(0xFFB4BAC6))
+            Text(
+                text = "${String.format(java.util.Locale.US, "%.1f", accuracy)}%",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text("accuracy", fontSize = 10.sp, color = Color(0xFF8E96A5))
+        }
+    }
+}
+
+@Composable
+private fun GraphTabContent(ui: UiState, onSelectPly: (Int) -> Unit) {
+    val summary = ui.summary
+    val evals = summary?.evals ?: emptyList()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp)
+    ) {
+        Text("Evaluation (White's perspective)", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        EvalGraph(evals = evals, currentPly = ui.ply, onSelectPly = onSelectPly)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Above the center line favors White; below favors Black. Tap the graph to jump to that move. Run Analyze Game to build the full evaluation curve.",
+            fontSize = 11.sp,
+            color = Color(0xFFB4BAC6),
+            lineHeight = 16.sp
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PgnDialog(
+    text: String,
+    onTextChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onLoad: () -> Unit,
+    onPickFile: () -> Unit,
+    onSample: (PgnLoader.SampleGame) -> Unit
+) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import PGN") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = onTextChange,
+                    label = { Text("Paste PGN moves and headers") },
+                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                    maxLines = 12
+                )
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    OutlinedButton(onClick = {
+                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                            as? android.content.ClipboardManager
+                        val clip = cm?.primaryClip?.getItemAt(0)?.text?.toString()
+                        if (clip != null) onTextChange(clip)
+                    }) { Text("Paste", fontSize = 12.sp) }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = onPickFile) { Text("Open .pgn file", fontSize = 12.sp) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Sample games", fontSize = 11.sp, color = Color(0xFFB4BAC6))
+                PgnLoader.SAMPLE_GAMES.forEach { sample ->
+                    Text(
+                        text = "• ${sample.title}",
+                        color = Accent,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSample(sample) }
+                            .padding(vertical = 3.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onLoad, enabled = text.isNotBlank()) { Text("Load Game") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsDialog(
+    depth: Int,
+    threads: Int,
+    boardStyle: BoardStyle,
+    pieceStyle: PieceStyle,
+    onDepth: (Int) -> Unit,
+    onThreads: (Int) -> Unit,
+    onBoardStyle: (BoardStyle) -> Unit,
+    onPieceStyle: (PieceStyle) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Display & Engine Settings") },
+        text = {
+            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+                Text("Board style", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BoardStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = boardStyle == style,
+                            onClick = { onBoardStyle(style) },
+                            label = { Text(style.label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Piece style", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PieceStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = pieceStyle == style,
+                            onClick = { onPieceStyle(style) },
+                            label = { Text(style.label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Analysis depth", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(10, 12, 14, 16, 18, 20).forEach { d ->
+                        FilterChip(
+                            selected = depth == d,
+                            onClick = { onDepth(d) },
+                            label = { Text("$d", fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Threads: $threads", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Higher depth and more threads give stronger analysis but use more battery and take longer.",
+                    fontSize = 11.sp,
+                    color = Color(0xFFB4BAC6)
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (1..4).forEach { t ->
+                        FilterChip(
+                            selected = threads == t,
+                            onClick = { onThreads(t) },
+                            label = { Text("$t", fontSize = 12.sp) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
+}
+
+@Composable
+private fun LicenseDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("About & License") },
+        text = {
+            Column {
+                Text(
+                    "Chess4Me bundles the official Stockfish 19 Android binaries (arm64-v8a and armeabi-v7a), released September 5, 2026.",
+                    fontSize = 13.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Stockfish is free software licensed under the GNU General Public License v3. The full license text is included in the app as STOCKFISH-LICENSE.txt. Source code: github.com/official-stockfish/Stockfish (tag sf_19).",
+                    fontSize = 12.sp,
+                    color = Color(0xFFC4C9D4)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Chess logic and PGN parsing: chesslib (Apache-2.0). Classic piece art: Cburnett (CC BY-SA 3.0). Pixel pieces and board skins use artwork supplied with this project.",
+                    fontSize = 11.sp,
+                    color = Color(0xFF8E96A5)
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+    )
+}

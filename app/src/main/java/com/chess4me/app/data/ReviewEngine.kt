@@ -1,0 +1,159 @@
+package com.chess4me.app.data
+
+import com.github.bhlangonijr.chesslib.Side
+import com.github.bhlangonijr.chesslib.move.Move
+import com.github.bhlangonijr.chesslib.move.MoveList
+import kotlin.math.abs
+import kotlin.math.exp
+
+object ReviewEngine {
+
+    private const val MATE_CAP = 1000
+
+    /** Builds classifications and accuracy from one Stockfish analysis per position. */
+    fun buildSummary(game: LoadedGame, analyses: List<EngineAnalysis>): ReviewSummary {
+        val evals = mutableListOf<WhiteEval>()
+        for (ply in 0..game.plies) {
+            val a = analyses.getOrNull(ply)
+            val side = game.positions[ply].sideToMove
+            evals.add(a?.whiteScore(side) ?: WhiteEval(0, null))
+        }
+
+        val reviews = mutableListOf<MoveReview>()
+        val counts = mutableMapOf<MoveQuality, Int>()
+        val whiteLosses = mutableListOf<Int>()
+        val blackLosses = mutableListOf<Int>()
+
+        for (ply in 1..game.plies) {
+            val pos = game.positions[ply]
+            val played = pos.uci ?: continue
+            val side = pos.playedBy ?: Side.WHITE
+            val sign = if (side == Side.WHITE) 1 else -1
+            val before = evals[ply - 1]
+            val after = evals[ply]
+            val bestUci = analyses.getOrNull(ply - 1)?.bestMoveUci
+
+            val rawLoss = (before.cp - after.cp) * sign
+            val lossCp = rawLoss.coerceIn(0, MATE_CAP)
+
+            val bestSan = bestUci?.let { bestMoveSan(game, ply - 1, it, pos.sideToMove) }
+            val quality = classify(
+                ply = ply,
+                lossCp = lossCp,
+                playedUci = played,
+                bestUci = bestUci,
+                before = before,
+                after = after,
+                sign = sign
+            )
+            counts[quality] = (counts[quality] ?: 0) + 1
+            if (side == Side.WHITE) whiteLosses.add(lossCp) else blackLosses.add(lossCp)
+
+            reviews.add(
+                MoveReview(
+                    ply = ply,
+                    san = pos.san ?: played,
+                    uci = played,
+                    side = side,
+                    quality = quality,
+                    lossCp = lossCp,
+                    evalBefore = before,
+                    evalAfter = after,
+                    bestMoveUci = bestUci,
+                    bestMoveSan = bestSan
+                )
+            )
+        }
+
+        return ReviewSummary(
+            whiteAccuracy = accuracy(whiteLosses),
+            blackAccuracy = accuracy(blackLosses),
+            counts = counts,
+            reviews = reviews,
+            evals = evals
+        )
+    }
+
+    private fun classify(
+        ply: Int,
+        lossCp: Int,
+        playedUci: String,
+        bestUci: String?,
+        before: WhiteEval,
+        after: WhiteEval,
+        sign: Int
+    ): MoveQuality {
+        // Allowed a mate when previously winning, or walking into a forced mate
+        val hadWinningMate = before.mateIn != null && before.mateIn * sign > 0
+        val lostToMate = after.mateIn != null && after.mateIn * sign < 0
+        if (lostToMate && before.mateIn == null) return MoveQuality.BLUNDER
+        if (hadWinningMate && (after.mateIn == null || after.mateIn * sign <= 0)) return MoveQuality.BLUNDER
+        if (hadWinningMate && bestUci == playedUci) return MoveQuality.BEST
+
+        if (bestUci != null && playedUci == bestUci) {
+            return if (ply <= 10) MoveQuality.BOOK else MoveQuality.BEST
+        }
+        return when {
+            ply <= 10 && lossCp <= 30 -> MoveQuality.BOOK
+            lossCp <= 20 -> MoveQuality.EXCELLENT
+            lossCp <= 50 -> MoveQuality.GOOD
+            lossCp <= 120 -> MoveQuality.INACCURACY
+            lossCp <= 300 -> MoveQuality.MISTAKE
+            else -> MoveQuality.BLUNDER
+        }
+    }
+
+    /** Chess.com-style accuracy curve derived from average centipawn loss. */
+    private fun accuracy(losses: List<Int>): Double {
+        if (losses.isEmpty()) return 100.0
+        val avg = losses.sum().toDouble() / losses.size
+        val value = 103.1668 * exp(-0.04354 * avg) - 3.1668
+        return value.coerceIn(0.0, 100.0)
+    }
+
+    /** Converts a UCI move from Stockfish into SAN for display in the UI. */
+    fun bestMoveSan(game: LoadedGame, ply: Int, uci: String, sideToMove: Side): String? {
+        return runCatching {
+            val ml = MoveList(
+                game.startFen ?: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            )
+            for (i in 1..ply) {
+                val san = game.positions[i].san ?: return@runCatching null
+                ml.addSanMove(san)
+            }
+            val from = uciToSquare(uci, 0)
+            val to = uciToSquare(uci, 1)
+            if (from == null || to == null || uci.length < 4) return@runCatching null
+            val white = sideToMove == Side.WHITE
+            val promo = when (uci.getOrNull(4)?.lowercaseChar()) {
+                'q' -> if (white) com.github.bhlangonijr.chesslib.Piece.WHITE_QUEEN else com.github.bhlangonijr.chesslib.Piece.BLACK_QUEEN
+                'r' -> if (white) com.github.bhlangonijr.chesslib.Piece.WHITE_ROOK else com.github.bhlangonijr.chesslib.Piece.BLACK_ROOK
+                'b' -> if (white) com.github.bhlangonijr.chesslib.Piece.WHITE_BISHOP else com.github.bhlangonijr.chesslib.Piece.BLACK_BISHOP
+                'n' -> if (white) com.github.bhlangonijr.chesslib.Piece.WHITE_KNIGHT else com.github.bhlangonijr.chesslib.Piece.BLACK_KNIGHT
+                else -> com.github.bhlangonijr.chesslib.Piece.NONE
+            }
+            ml.add(Move(from, to, promo))
+            ml.toSanArray().lastOrNull()
+        }.getOrNull()
+    }
+
+    fun materialAdvantage(game: LoadedGame, ply: Int): Int {
+        val values = mapOf(
+            com.github.bhlangonijr.chesslib.Piece.WHITE_PAWN to 1,
+            com.github.bhlangonijr.chesslib.Piece.WHITE_KNIGHT to 3,
+            com.github.bhlangonijr.chesslib.Piece.WHITE_BISHOP to 3,
+            com.github.bhlangonijr.chesslib.Piece.WHITE_ROOK to 5,
+            com.github.bhlangonijr.chesslib.Piece.WHITE_QUEEN to 9,
+            com.github.bhlangonijr.chesslib.Piece.BLACK_PAWN to -1,
+            com.github.bhlangonijr.chesslib.Piece.BLACK_KNIGHT to -3,
+            com.github.bhlangonijr.chesslib.Piece.BLACK_BISHOP to -3,
+            com.github.bhlangonijr.chesslib.Piece.BLACK_ROOK to -5,
+            com.github.bhlangonijr.chesslib.Piece.BLACK_QUEEN to -9
+        )
+        var score = 0
+        game.positions[ply].board.flatten().forEach { score += values[it] ?: 0 }
+        return score
+    }
+
+    fun formatLoss(loss: Int): String = if (loss == 0) "" else "-$loss cp"
+}
