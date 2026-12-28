@@ -88,24 +88,12 @@ object ChessComSyncPrefs {
 
     fun lastSeenEndTime(preferences: android.content.SharedPreferences, username: String): Long {
         val scopedKey = "$KEY_LAST_SEEN_END_TIME.${username.lowercase(Locale.ROOT)}"
-        if (preferences.contains(scopedKey)) return preferences.getLong(scopedKey, 0L)
-        return if (preferences.getString(KEY_USERNAME, "").equals(username, ignoreCase = true)) {
-            preferences.getLong(KEY_LAST_SEEN_END_TIME, 0L)
-        } else {
-            0L
-        }
+        return preferences.getLong(scopedKey, 0L)
     }
 
     fun lastSeenUrls(preferences: android.content.SharedPreferences, username: String): Set<String> {
         val scopedKey = "$KEY_LAST_SEEN_URLS.${username.lowercase(Locale.ROOT)}"
-        if (preferences.contains(scopedKey)) {
-            return preferences.getStringSet(scopedKey, emptySet()).orEmpty().toSet()
-        }
-        return if (preferences.getString(KEY_USERNAME, "").equals(username, ignoreCase = true)) {
-            preferences.getStringSet(KEY_LAST_SEEN_URLS, emptySet()).orEmpty().toSet()
-        } else {
-            emptySet()
-        }
+        return preferences.getStringSet(scopedKey, emptySet()).orEmpty().toSet()
     }
 
     fun saveLastSeen(
@@ -230,6 +218,7 @@ class ChessComSyncWorker(
     }
 
     private fun sync(): Result {
+        ChessComSyncPrefs.migrateLegacyCursor(preferences)
         var cleanupResult = try {
             ChessComPendingGames.prune(applicationContext)
         } catch (error: IOException) {
@@ -582,7 +571,7 @@ private object ChessComNotifier {
         NotificationManagerCompat.from(context).notify(
             gameId.hashCode(),
             NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(com.chess4me.app.R.drawable.ic_notification_pawn)
+                .setSmallIcon(com.chess4me.app.R.drawable.ic_notification_king)
                 .setContentTitle("${game.white} vs ${game.black}")
                 .setContentText("$date · tap to open and analyze")
                 .setStyle(NotificationCompat.BigTextStyle().bigText("$date · tap to open this game in Chess4Me."))

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +49,7 @@ import com.chess4me.app.ui.theme.BoardLight
 import com.chess4me.app.ui.theme.LastMoveHighlight
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.Square
+import java.util.Locale
 
 enum class BoardStyle(
     val label: String,
@@ -165,9 +168,10 @@ enum class PieceStyle(
     }
 }
 
-private fun displayCoords(square: Square, flipped: Boolean): Pair<Int, Int> {
-    val file = square.value()[0] - 'a'   // 0..7
-    val rank = square.value()[1] - '1'   // 0..7 (rank 1 = 0)
+internal fun displayCoords(square: Square, flipped: Boolean): Pair<Int, Int> {
+    val value = square.value().lowercase(Locale.ROOT)
+    val file = value[0] - 'a'
+    val rank = value[1] - '1'
     val col = if (flipped) 7 - file else file
     val row = if (flipped) rank else 7 - rank
     return col to row
@@ -180,6 +184,7 @@ fun BoardPanel(
     eval: WhiteEval?,
     bestMoveUci: String?,
     suggestedMoves: List<EngineCandidate> = emptyList(),
+    showMoveArrows: Boolean = true,
     boardStyle: BoardStyle = BoardStyle.CLASSIC,
     pieceStyle: PieceStyle = PieceStyle.CLASSIC,
     modifier: Modifier = Modifier
@@ -199,6 +204,7 @@ fun BoardPanel(
                 flipped = flipped,
                 bestMoveUci = bestMoveUci,
                 suggestedMoves = suggestedMoves,
+                showMoveArrows = showMoveArrows,
                 boardStyle = boardStyle,
                 pieceStyle = pieceStyle,
                 modifier = Modifier.size(size)
@@ -237,6 +243,7 @@ private fun ChessBoard(
     flipped: Boolean,
     bestMoveUci: String?,
     suggestedMoves: List<EngineCandidate>,
+    showMoveArrows: Boolean,
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
     modifier: Modifier = Modifier
@@ -319,9 +326,13 @@ private fun ChessBoard(
                     }
                 }
             }
-            val arrowMoves = (listOfNotNull(bestMoveUci) + suggestedMoves.map { it.moveUci })
-                .distinct()
-                .take(3)
+            val arrowMoves = if (showMoveArrows) {
+                (listOfNotNull(bestMoveUci) + suggestedMoves.map { it.moveUci })
+                    .distinct()
+                    .take(3)
+            } else {
+                emptyList()
+            }
             if (arrowMoves.isNotEmpty()) {
                 androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
                     val cell = size.width / 8f
@@ -375,8 +386,12 @@ fun FullscreenBoardDialog(
     eval: WhiteEval?,
     bestMoveUci: String?,
     suggestedMoves: List<EngineCandidate>,
+    showMoveArrows: Boolean,
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
+    ply: Int,
+    totalPlies: Int,
+    onStep: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -393,15 +408,46 @@ fun FullscreenBoardDialog(
             ) {
                 EvalBar(eval = eval, modifier = Modifier.width(20.dp).height(boardSize))
                 Spacer(Modifier.width(6.dp))
-                ChessBoard(
-                    position = position,
-                    flipped = flipped,
-                    bestMoveUci = bestMoveUci,
-                    suggestedMoves = suggestedMoves,
-                    boardStyle = boardStyle,
-                    pieceStyle = pieceStyle,
-                    modifier = Modifier.size(boardSize)
-                )
+                Box(modifier = Modifier.size(boardSize)) {
+                    ChessBoard(
+                        position = position,
+                        flipped = flipped,
+                        bestMoveUci = bestMoveUci,
+                        suggestedMoves = suggestedMoves,
+                        showMoveArrows = showMoveArrows,
+                        boardStyle = boardStyle,
+                        pieceStyle = pieceStyle,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    IconButton(
+                        onClick = { onStep(-1) },
+                        enabled = ply > 0,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(8.dp)
+                            .background(Color(0xB3111318), RoundedCornerShape(50))
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Previous move",
+                            tint = if (ply > 0) Color.White else Color.White.copy(alpha = 0.35f)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onStep(1) },
+                        enabled = ply < totalPlies,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(8.dp)
+                            .background(Color(0xB3111318), RoundedCornerShape(50))
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Next move",
+                            tint = if (ply < totalPlies) Color.White else Color.White.copy(alpha = 0.35f)
+                        )
+                    }
+                }
             }
             IconButton(
                 onClick = onDismiss,

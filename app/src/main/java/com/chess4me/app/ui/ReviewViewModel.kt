@@ -2,18 +2,26 @@ package com.chess4me.app.ui
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.lifecycle.Observer
+import androidx.lifecycle.LiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.work.Data
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.chess4me.app.data.ChessComPendingGames
 import com.chess4me.app.data.ChessComScanFrequency
 import com.chess4me.app.data.ChessComSyncPrefs
 import com.chess4me.app.data.ChessComSyncScheduler
 import com.chess4me.app.data.EngineAnalysis
+import com.chess4me.app.data.GameReviewWorker
 import com.chess4me.app.data.LoadedGame
 import com.chess4me.app.data.MoveReview
 import com.chess4me.app.data.PgnLoader
 import com.chess4me.app.data.ReviewEngine
+import com.chess4me.app.data.ReviewResultStore
 import com.chess4me.app.data.ReviewSummary
 import com.chess4me.app.data.StockfishEngine
 import kotlinx.coroutines.CancellationException
@@ -26,6 +34,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import java.util.UUID
 
 enum class ReviewTab { MOVES, REVIEW, GRAPH }
 
@@ -38,6 +47,7 @@ data class UiState(
     val flipBoard: Boolean = false,
     val boardStyle: BoardStyle = BoardStyle.CLASSIC,
     val pieceStyle: PieceStyle = PieceStyle.CLASSIC,
+    val showMoveArrows: Boolean = true,
     val tab: ReviewTab = ReviewTab.MOVES,
     val liveAnalysis: EngineAnalysis? = null,
     val isAnalyzing: Boolean = false,
@@ -68,7 +78,11 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
 
     private var engine: StockfishEngine? = null
     private var liveJob: Job? = null
-    private var reviewJob: Job? = null
+    private var activeReviewWorkId: UUID? = null
+    private var activeReviewObserver: Observer<WorkInfo?>? = null
+    private var activeReviewWorkInfo: LiveData<WorkInfo?>? = null
+    private var activeReviewPgnFile: File? = null
+    private var currentPgn: String? = null
 
     private val chessComPreferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -105,6 +119,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
                 threads = cpus,
                 boardStyle = boardStyle,
                 pieceStyle = pieceStyle,
+                showMoveArrows = appearancePreferences.getBoolean(KEY_SHOW_MOVE_ARROWS, true),
                 chessComUsernames = ChessComSyncPrefs.usernames(appContext),
                 chessComSyncEnabled = ChessComSyncPrefs.isEnabled(appContext),
                 chessComScanFrequency = ChessComSyncPrefs.scanFrequency(appContext),
@@ -116,8 +131,9 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     fun loadPgn(text: String): Boolean {
         try {
             val game = PgnLoader.parse(text)
+            cancelActiveReview(showStoppedMessage = false)
             liveJob?.cancel()
-            reviewJob?.cancel()
+            currentPgn = text
             _ui.value = UiState(
                 game = game,
                 ply = 0,
@@ -126,6 +142,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
                 hashMb = _ui.value.hashMb,
                 boardStyle = _ui.value.boardStyle,
                 pieceStyle = _ui.value.pieceStyle,
+                showMoveArrows = _ui.value.showMoveArrows,
                 showPgnDialog = false
             )
             analyzeCurrent()
@@ -230,6 +247,11 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
         _ui.update { it.copy(pieceStyle = style) }
     }
 
+    fun setShowMoveArrows(show: Boolean) {
+        appearancePreferences.edit().putBoolean(KEY_SHOW_MOVE_ARROWS, show).apply()
+        _ui.update { it.copy(showMoveArrows = show) }
+    }
+
     fun setTab(tab: ReviewTab) = _ui.update { it.copy(tab = tab) }
 
     fun setDepth(depth: Int) {
@@ -251,6 +273,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     fun setShowLicense(show: Boolean) = _ui.update { it.copy(showLicense = show) }
     fun clearError() = _ui.update { it.copy(error = null) }
     fun clearInfo() = _ui.update { it.copy(infoMessage = null) }
+    fun setInfoMessage(message: String) = _ui.update { it.copy(infoMessage = message) }
 
     private fun ensureEngine(): StockfishEngine {
         engine?.let { if (it.isRunning) return it }
@@ -296,58 +319,158 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
         val game = _ui.value.game ?: return
         if (_ui.value.isReviewing) return
         liveJob?.cancel()
-        reviewJob?.cancel()
-        reviewJob = viewModelScope.launch {
-            val analyses = mutableListOf<EngineAnalysis>()
-            try {
-                val eng = ensureEngine()
-                eng.start(_ui.value.threads, _ui.value.hashMb)
-                _ui.update {
-                    it.copy(
-                        isReviewing = true,
-                        reviewProgress = 0f,
-                        analyses = emptyList(),
-                        reviews = emptyList(),
-                        summary = null,
-                        error = null,
-                        tab = ReviewTab.REVIEW
-                    )
-                }
-                val depth = _ui.value.depth
-                for (ply in 0..game.plies) {
-                    val result = eng.analyze(game.positionCommand(ply), depth)
-                    analyses.add(result)
-                    val partial = ReviewEngine.buildSummary(game, analyses)
-                    _ui.update { state ->
-                        state.copy(
-                            analyses = analyses.toList(),
-                            reviews = partial.reviews,
-                            summary = if (ply == game.plies) partial else state.summary,
-                            reviewProgress = (ply + 1).toFloat() / (game.plies + 1),
-                            liveAnalysis = if (state.ply == ply) result else state.liveAnalysis
-                        )
-                    }
-                }
-                _ui.update { it.copy(isReviewing = false, reviewProgress = 1f) }
-            } catch (e: CancellationException) {
-                _ui.update { it.copy(isReviewing = false, infoMessage = "Review stopped") }
-            } catch (e: Exception) {
-                _ui.update {
-                    it.copy(
-                        isReviewing = false,
-                        error = "Stockfish 19 error: ${e.message ?: "unknown error"}"
-                    )
-                }
+        val pgn = currentPgn
+        if (pgn == null) {
+            _ui.update { it.copy(error = "Could not start the review because the PGN is unavailable.") }
+            return
+        }
+        val jobKey = UUID.randomUUID().toString()
+        val pgnFile = try {
+            val directory = File(appContext.filesDir, "game_reviews")
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw IOException("Could not create the game review directory.")
+            }
+            File(directory, "$jobKey.pgn").also { it.writeText(pgn) }
+        } catch (error: Exception) {
+            _ui.update { it.copy(error = "Could not save the game for review: ${error.message}") }
+            return
+        }
+        val request = OneTimeWorkRequestBuilder<GameReviewWorker>()
+            .setInputData(
+                Data.Builder()
+                    .putString(GameReviewWorker.KEY_JOB_ID, jobKey)
+                    .putString(GameReviewWorker.KEY_PGN_FILE, pgnFile.absolutePath)
+                    .putInt(GameReviewWorker.KEY_DEPTH, _ui.value.depth)
+                    .putInt(GameReviewWorker.KEY_THREADS, _ui.value.threads)
+                    .putInt(GameReviewWorker.KEY_HASH_MB, _ui.value.hashMb)
+                    .build()
+            )
+            .build()
+        _ui.update {
+            it.copy(
+                isReviewing = true,
+                reviewProgress = 0f,
+                analyses = emptyList(),
+                reviews = emptyList(),
+                summary = null,
+                error = null,
+                tab = ReviewTab.REVIEW
+            )
+        }
+        activeReviewWorkId = request.id
+        activeReviewPgnFile = pgnFile
+        observeReviewWork(request.id, game)
+        try {
+            WorkManager.getInstance(appContext).enqueue(request)
+        } catch (error: Exception) {
+            clearReviewObserver()
+            activeReviewPgnFile = null
+            pgnFile.delete()
+            _ui.update {
+                it.copy(isReviewing = false, error = "Could not schedule the game review: ${error.message}")
             }
         }
     }
 
-    fun stopReview() = reviewJob?.cancel()
+    private fun observeReviewWork(workId: UUID, game: LoadedGame) {
+        val workInfo = WorkManager.getInstance(appContext).getWorkInfoByIdLiveData(workId)
+        val observer = Observer<WorkInfo?> { info ->
+            when (info?.state) {
+                WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED -> {
+                    val completed = info.progress.getInt(GameReviewWorker.KEY_COMPLETED, 0)
+                    val total = info.progress.getInt(GameReviewWorker.KEY_TOTAL, game.plies + 1)
+                    _ui.update {
+                        it.copy(
+                            isReviewing = true,
+                            reviewProgress = (completed.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        )
+                    }
+                }
+                WorkInfo.State.SUCCEEDED -> {
+                    try {
+                        val resultPath = info.outputData.getString(GameReviewWorker.KEY_RESULT_FILE)
+                            ?: throw IOException("The completed review has no saved results.")
+                        val resultFile = File(resultPath)
+                        val analyses = ReviewResultStore.read(resultFile)
+                        if (analyses.size != game.plies + 1) {
+                            throw IOException("The saved review is incomplete.")
+                        }
+                        val summary = ReviewEngine.buildSummary(game, analyses)
+                        resultFile.delete()
+                        _ui.update { state ->
+                            state.copy(
+                                isReviewing = false,
+                                reviewProgress = 1f,
+                                analyses = analyses,
+                                reviews = summary.reviews,
+                                summary = summary,
+                                liveAnalysis = analyses.getOrNull(state.ply)
+                            )
+                        }
+                    } catch (error: Exception) {
+                        _ui.update {
+                            it.copy(
+                                isReviewing = false,
+                                error = "Could not load the completed review: ${error.message}"
+                            )
+                        }
+                    }
+                    activeReviewPgnFile = null
+                    clearReviewObserver()
+                }
+                WorkInfo.State.FAILED -> {
+                    _ui.update {
+                        it.copy(
+                            isReviewing = false,
+                            error = info.outputData.getString(GameReviewWorker.KEY_ERROR)
+                                ?: "The game review failed."
+                        )
+                    }
+                    activeReviewPgnFile = null
+                    clearReviewObserver()
+                }
+                WorkInfo.State.CANCELLED -> {
+                    activeReviewPgnFile?.delete()
+                    activeReviewPgnFile = null
+                    _ui.update { it.copy(isReviewing = false) }
+                    clearReviewObserver()
+                }
+                null -> Unit
+            }
+        }
+        activeReviewWorkInfo = workInfo
+        activeReviewObserver = observer
+        workInfo.observeForever(observer)
+    }
+
+    private fun clearReviewObserver() {
+        val observer = activeReviewObserver
+        if (observer != null) activeReviewWorkInfo?.removeObserver(observer)
+        activeReviewObserver = null
+        activeReviewWorkInfo = null
+        activeReviewWorkId = null
+    }
+
+    private fun cancelActiveReview(showStoppedMessage: Boolean) {
+        val workId = activeReviewWorkId
+        val pgnFile = activeReviewPgnFile
+        activeReviewPgnFile = null
+        clearReviewObserver()
+        if (workId != null) {
+            WorkManager.getInstance(appContext).cancelWorkById(workId)
+        }
+        pgnFile?.delete()
+        if (showStoppedMessage) {
+            _ui.update { it.copy(isReviewing = false, infoMessage = "Review stopped") }
+        }
+    }
+
+    fun stopReview() = cancelActiveReview(showStoppedMessage = true)
 
     override fun onCleared() {
         chessComPreferences.unregisterOnSharedPreferenceChangeListener(chessComPreferenceListener)
         liveJob?.cancel()
-        reviewJob?.cancel()
+        clearReviewObserver()
         engine?.stop()
         super.onCleared()
     }
@@ -362,5 +485,6 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     private companion object {
         const val KEY_BOARD_STYLE = "board_style"
         const val KEY_PIECE_STYLE = "piece_style"
+        const val KEY_SHOW_MOVE_ARROWS = "show_move_arrows"
     }
 }

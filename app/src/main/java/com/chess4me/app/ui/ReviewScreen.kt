@@ -56,6 +56,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -98,6 +99,7 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
     var syncRequestAwaitingNotificationPermission by remember {
         mutableStateOf<Pair<List<String>, ChessComScanFrequency>?>(null)
     }
+    var reviewRequestAwaitingNotificationPermission by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -111,6 +113,26 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                     "Allow notifications for Chess4Me in Android Settings to receive game alerts."
                 )
             }
+        }
+        if (reviewRequestAwaitingNotificationPermission) {
+            reviewRequestAwaitingNotificationPermission = false
+            viewModel.startReview()
+            if (!granted) {
+                viewModel.setInfoMessage(
+                    "The review will continue, but Android notifications are disabled. Allow notifications for Chess4Me to receive completion alerts."
+                )
+            }
+        }
+    }
+    val startReview = {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            reviewRequestAwaitingNotificationPermission = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.startReview()
         }
     }
 
@@ -174,13 +196,13 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                     val landscape = maxWidth > maxHeight * 1.1f
                     if (landscape) {
                         Row(modifier = Modifier.fillMaxSize()) {
-                            BoardColumn(viewModel, ui, modifier = Modifier.weight(1.05f))
-                            SidePanel(viewModel, ui, modifier = Modifier.weight(0.95f))
+                            BoardColumn(viewModel, ui, modifier = Modifier.weight(1.4f))
+                            SidePanel(viewModel, ui, onStartReview = startReview, modifier = Modifier.weight(0.6f))
                         }
                     } else {
                         Column(modifier = Modifier.fillMaxSize()) {
                             BoardColumn(viewModel, ui, modifier = Modifier.weight(1.12f))
-                            SidePanel(viewModel, ui, modifier = Modifier.weight(1f))
+                            SidePanel(viewModel, ui, onStartReview = startReview, modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -207,6 +229,7 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                 threads = ui.threads,
                 boardStyle = ui.boardStyle,
                 pieceStyle = ui.pieceStyle,
+                showMoveArrows = ui.showMoveArrows,
                 chessComUsernames = ui.chessComUsernames,
                 chessComSyncEnabled = ui.chessComSyncEnabled,
                 chessComScanFrequency = ui.chessComScanFrequency,
@@ -215,6 +238,7 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                 onThreads = { viewModel.setThreads(it) },
                 onBoardStyle = viewModel::setBoardStyle,
                 onPieceStyle = viewModel::setPieceStyle,
+                onShowMoveArrows = viewModel::setShowMoveArrows,
                 onEnableChessComSync = { usernames, frequency ->
                     if (Build.VERSION.SDK_INT >= 33 &&
                         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -247,8 +271,12 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                     eval = analysis?.whiteScore(position.sideToMove),
                     bestMoveUci = analysis?.bestMoveUci,
                     suggestedMoves = analysis?.candidates.orEmpty(),
+                    showMoveArrows = ui.showMoveArrows,
                     boardStyle = ui.boardStyle,
                     pieceStyle = ui.pieceStyle,
+                    ply = ui.ply,
+                    totalPlies = game.plies,
+                    onStep = viewModel::step,
                     onDismiss = { showFullscreenBoard = false }
                 )
             }
@@ -379,6 +407,7 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
             eval = eval,
             bestMoveUci = bestMove,
             suggestedMoves = analysis?.candidates.orEmpty(),
+            showMoveArrows = ui.showMoveArrows,
             boardStyle = ui.boardStyle,
             pieceStyle = ui.pieceStyle,
             modifier = Modifier.fillMaxWidth().weight(1f)
@@ -456,7 +485,12 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
 }
 
 @Composable
-private fun SidePanel(viewModel: ReviewViewModel, ui: UiState, modifier: Modifier = Modifier) {
+private fun SidePanel(
+    viewModel: ReviewViewModel,
+    ui: UiState,
+    onStartReview: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val game = ui.game ?: return
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth()) {
@@ -486,7 +520,7 @@ private fun SidePanel(viewModel: ReviewViewModel, ui: UiState, modifier: Modifie
         ) {
             when (ui.tab) {
                 ReviewTab.MOVES -> MoveListTab(game, ui, viewModel::setPly)
-                ReviewTab.REVIEW -> ReviewTabContent(ui, viewModel)
+                ReviewTab.REVIEW ->                 ReviewTabContent(ui, viewModel, onStartReview)
                 ReviewTab.GRAPH -> GraphTabContent(ui, viewModel::setPly)
             }
         }
@@ -576,7 +610,7 @@ private fun MoveCell(
 }
 
 @Composable
-private fun ReviewTabContent(ui: UiState, viewModel: ReviewViewModel) {
+private fun ReviewTabContent(ui: UiState, viewModel: ReviewViewModel, onStartReview: () -> Unit) {
     val summary = ui.summary
     Column(
         modifier = Modifier
@@ -611,7 +645,7 @@ private fun ReviewTabContent(ui: UiState, viewModel: ReviewViewModel) {
             Spacer(Modifier.height(10.dp))
         } else {
             Button(
-                onClick = { viewModel.startReview() },
+                onClick = onStartReview,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF0E1A14))
             ) {
@@ -801,6 +835,7 @@ private fun SettingsDialog(
     threads: Int,
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
+    showMoveArrows: Boolean,
     chessComUsernames: List<String>,
     chessComSyncEnabled: Boolean,
     chessComScanFrequency: ChessComScanFrequency,
@@ -809,6 +844,7 @@ private fun SettingsDialog(
     onThreads: (Int) -> Unit,
     onBoardStyle: (BoardStyle) -> Unit,
     onPieceStyle: (PieceStyle) -> Unit,
+    onShowMoveArrows: (Boolean) -> Unit,
     onEnableChessComSync: (List<String>, ChessComScanFrequency) -> Unit,
     onDisableChessComSync: () -> Unit,
     onCheckChessComNow: () -> Unit,
@@ -850,6 +886,16 @@ private fun SettingsDialog(
                             label = { Text(style.label, fontSize = 12.sp) }
                         )
                     }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Show best-move arrows", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = showMoveArrows,
+                        onCheckedChange = onShowMoveArrows
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Analysis depth", fontSize = 13.sp, fontWeight = FontWeight.Bold)
