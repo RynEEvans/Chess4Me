@@ -192,7 +192,13 @@ fun BoardPanel(
     val barWidth = 20.dp
     BoxWithConstraints(modifier = modifier) {
         val availableWidth = maxWidth - barWidth - 6.dp
-        val size: Dp = minOf(availableWidth, maxHeight)
+        val availableHeight = maxHeight
+        val isLandscape = availableWidth > availableHeight * 1.1f
+        val size: Dp = if (isLandscape) {
+            minOf(availableWidth, availableHeight)
+        } else {
+            minOf(availableWidth, availableHeight)
+        }
         Row(
             modifier = Modifier.height(size),
             verticalAlignment = Alignment.Top
@@ -278,8 +284,8 @@ private fun ChessBoard(
                         for ((col, file) in files.withIndex()) {
                             val light = (row + col) % 2 == 0
                             val base = if (light) BoardLight else BoardDark
-                            val isLast = (row to col) == lastFrom || (row to col) == lastTo
-                            val isBest = (row to col) == bestFrom || (row to col) == bestTo
+                            val isLast = (col to row) == lastFrom || (col to row) == lastTo
+                            val isBest = (col to row) == bestFrom || (col to row) == bestTo
                             Box(
                                 modifier = Modifier
                                     .weight(1f)

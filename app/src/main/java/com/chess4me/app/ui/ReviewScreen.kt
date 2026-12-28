@@ -196,12 +196,12 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                     val landscape = maxWidth > maxHeight * 1.1f
                     if (landscape) {
                         Row(modifier = Modifier.fillMaxSize()) {
-                            BoardColumn(viewModel, ui, modifier = Modifier.weight(1.4f))
+                            BoardColumn(viewModel, ui, landscape = true, modifier = Modifier.weight(1.4f))
                             SidePanel(viewModel, ui, onStartReview = startReview, modifier = Modifier.weight(0.6f))
                         }
                     } else {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            BoardColumn(viewModel, ui, modifier = Modifier.weight(1.12f))
+                            BoardColumn(viewModel, ui, landscape = false, modifier = Modifier.weight(1.12f))
                             SidePanel(viewModel, ui, onStartReview = startReview, modifier = Modifier.weight(1f))
                         }
                     }
@@ -352,7 +352,7 @@ private fun WelcomeScreen(onImport: () -> Unit, onSample: (PgnLoader.SampleGame)
 }
 
 @Composable
-private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modifier = Modifier) {
+private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, landscape: Boolean = false, modifier: Modifier = Modifier) {
     val game = ui.game ?: return
     val pos = game.positions[ui.ply]
     val analysis = ui.liveAnalysis ?: ui.analyses.getOrNull(ui.ply)
@@ -363,7 +363,10 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
     val whiteMat = if (material > 0) " (+$material)" else ""
     val blackMat = if (material < 0) " (+${-material})" else ""
 
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+    val hPadding = if (landscape) 6.dp else 10.dp
+    val vPadding = if (landscape) 4.dp else 6.dp
+
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = hPadding, vertical = vPadding)) {
         // Player strips
         val stripPairs = if (ui.flipBoard) {
             listOf(Side.BLACK to (game.black to blackMat), Side.WHITE to (game.white to whiteMat))
@@ -377,7 +380,7 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(if (isActive) SurfaceElevated else Color.Transparent, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = if (landscape) 2.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -389,17 +392,17 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
                 Text(
                     text = name,
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = if (landscape) 11.sp else 13.sp,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                     modifier = Modifier.weight(1f)
                 )
                 if (mat.isNotBlank()) {
-                    Text(mat, color = Color(0xFF9AA3B2), fontSize = 11.sp)
+                    Text(mat, color = Color(0xFF9AA3B2), fontSize = 10.sp)
                 }
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(if (landscape) 2.dp else 4.dp))
 
         BoardPanel(
             position = pos,
@@ -413,7 +416,7 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
             modifier = Modifier.fillMaxWidth().weight(1f)
         )
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(if (landscape) 3.dp else 6.dp))
 
         // Engine line
         Row(
@@ -424,17 +427,17 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
             Text(
                 text = evalText,
                 color = if ((eval?.cp ?: 0) >= 0) Color(0xFFECEEF2) else Color(0xFFC4C9D4),
-                fontSize = 14.sp,
+                fontSize = if (landscape) 12.sp else 14.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.width(54.dp)
+                modifier = Modifier.width(if (landscape) 48.dp else 54.dp)
             )
             if (ui.isAnalyzing || ui.isReviewing) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(12.dp),
                     strokeWidth = 2.dp,
                     color = Accent
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
             }
             val bestSan = bestMove?.let { ReviewEngine.bestMoveSan(game, ui.ply, it, pos.sideToMove) }
             val text = buildString {
@@ -447,13 +450,13 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
             Text(
                 text = text.ifBlank { "Stockfish 19" },
                 color = Color(0xFFB4BAC6),
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(if (landscape) 2.dp else 4.dp))
 
         // Navigation
         Row(
@@ -461,23 +464,23 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { viewModel.setPly(0) }, enabled = ui.ply > 0) {
+            IconButton(onClick = { viewModel.setPly(0) }, enabled = ui.ply > 0, modifier = Modifier.size(if (landscape) 32.dp else 48.dp)) {
                 Icon(Icons.Default.FirstPage, contentDescription = "Start")
             }
-            IconButton(onClick = { viewModel.step(-1) }, enabled = ui.ply > 0) {
+            IconButton(onClick = { viewModel.step(-1) }, enabled = ui.ply > 0, modifier = Modifier.size(if (landscape) 32.dp else 48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous")
             }
             Text(
                 text = "${ui.ply} / ${game.plies}",
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 color = Color(0xFFB4BAC6),
-                modifier = Modifier.width(56.dp),
+                modifier = Modifier.width(if (landscape) 48.dp else 56.dp),
                 textAlign = TextAlign.Center
             )
-            IconButton(onClick = { viewModel.step(1) }, enabled = ui.ply < game.plies) {
+            IconButton(onClick = { viewModel.step(1) }, enabled = ui.ply < game.plies, modifier = Modifier.size(if (landscape) 32.dp else 48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next")
             }
-            IconButton(onClick = { viewModel.setPly(game.plies) }, enabled = ui.ply < game.plies) {
+            IconButton(onClick = { viewModel.setPly(game.plies) }, enabled = ui.ply < game.plies, modifier = Modifier.size(if (landscape) 32.dp else 48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = "End")
             }
         }
