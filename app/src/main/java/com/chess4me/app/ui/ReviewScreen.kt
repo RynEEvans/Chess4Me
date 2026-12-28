@@ -1,7 +1,11 @@
 package com.chess4me.app.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -74,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chess4me.app.data.MoveQuality
+import com.chess4me.app.data.ChessComScanFrequency
 import com.chess4me.app.data.PgnLoader
 import com.chess4me.app.data.ReviewEngine
 import com.chess4me.app.ui.theme.Accent
@@ -88,6 +94,25 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pgnText by remember { mutableStateOf("") }
+    var showFullscreenBoard by remember { mutableStateOf(false) }
+    var syncRequestAwaitingNotificationPermission by remember {
+        mutableStateOf<Pair<List<String>, ChessComScanFrequency>?>(null)
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val syncRequest = syncRequestAwaitingNotificationPermission
+        syncRequestAwaitingNotificationPermission = null
+        if (syncRequest != null) {
+            if (granted) {
+                viewModel.enableChessComSync(syncRequest.first, syncRequest.second)
+            } else {
+                viewModel.setChessComSyncMessage(
+                    "Allow notifications for Chess4Me in Android Settings to receive game alerts."
+                )
+            }
+        }
+    }
 
     val openPgnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -122,6 +147,9 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                         Icon(Icons.Default.UploadFile, contentDescription = "Import PGN")
                     }
                     if (ui.game != null) {
+                        IconButton(onClick = { showFullscreenBoard = true }) {
+                            Icon(Icons.Default.Fullscreen, contentDescription = "Full-screen board")
+                        }
                         IconButton(onClick = { viewModel.toggleFlip() }) {
                             Icon(Icons.Default.Flip, contentDescription = "Flip board")
                         }
@@ -179,16 +207,51 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                 threads = ui.threads,
                 boardStyle = ui.boardStyle,
                 pieceStyle = ui.pieceStyle,
+                chessComUsernames = ui.chessComUsernames,
+                chessComSyncEnabled = ui.chessComSyncEnabled,
+                chessComScanFrequency = ui.chessComScanFrequency,
+                chessComSyncMessage = ui.chessComSyncMessage,
                 onDepth = { viewModel.setDepth(it) },
                 onThreads = { viewModel.setThreads(it) },
                 onBoardStyle = viewModel::setBoardStyle,
                 onPieceStyle = viewModel::setPieceStyle,
+                onEnableChessComSync = { usernames, frequency ->
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        syncRequestAwaitingNotificationPermission = usernames.toList() to frequency
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.enableChessComSync(usernames, frequency)
+                    }
+                },
+                onDisableChessComSync = viewModel::disableChessComSync,
+                onCheckChessComNow = viewModel::checkChessComNow,
                 onDismiss = { viewModel.setShowSettings(false) }
             )
         }
 
         if (ui.showLicense) {
             LicenseDialog(onDismiss = { viewModel.setShowLicense(false) })
+        }
+
+        if (showFullscreenBoard) {
+            val game = ui.game
+            val position = game?.positions?.getOrNull(ui.ply)
+            if (position != null) {
+                val analysis = ui.liveAnalysis ?: ui.analyses.getOrNull(ui.ply)
+                FullscreenBoardDialog(
+                    position = position,
+                    flipped = ui.flipBoard,
+                    eval = analysis?.whiteScore(position.sideToMove),
+                    bestMoveUci = analysis?.bestMoveUci,
+                    suggestedMoves = analysis?.candidates.orEmpty(),
+                    boardStyle = ui.boardStyle,
+                    pieceStyle = ui.pieceStyle,
+                    onDismiss = { showFullscreenBoard = false }
+                )
+            }
         }
 
         ui.error?.let { message ->
@@ -264,9 +327,9 @@ private fun WelcomeScreen(onImport: () -> Unit, onSample: (PgnLoader.SampleGame)
 private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modifier = Modifier) {
     val game = ui.game ?: return
     val pos = game.positions[ui.ply]
-    val eval = ui.liveAnalysis?.whiteScore(pos.sideToMove)
-        ?: ui.analyses.getOrNull(ui.ply)?.whiteScore(pos.sideToMove)
-    val bestMove = ui.liveAnalysis?.bestMoveUci ?: ui.analyses.getOrNull(ui.ply)?.bestMoveUci
+    val analysis = ui.liveAnalysis ?: ui.analyses.getOrNull(ui.ply)
+    val eval = analysis?.whiteScore(pos.sideToMove)
+    val bestMove = analysis?.bestMoveUci
     val lastReview = ui.reviews.firstOrNull { it.ply == ui.ply }
     val material = ReviewEngine.materialAdvantage(game, ui.ply)
     val whiteMat = if (material > 0) " (+$material)" else ""
@@ -315,6 +378,7 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, modifier: Modif
             flipped = ui.flipBoard,
             eval = eval,
             bestMoveUci = bestMove,
+            suggestedMoves = analysis?.candidates.orEmpty(),
             boardStyle = ui.boardStyle,
             pieceStyle = ui.pieceStyle,
             modifier = Modifier.fillMaxWidth().weight(1f)
@@ -737,17 +801,29 @@ private fun SettingsDialog(
     threads: Int,
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
+    chessComUsernames: List<String>,
+    chessComSyncEnabled: Boolean,
+    chessComScanFrequency: ChessComScanFrequency,
+    chessComSyncMessage: String?,
     onDepth: (Int) -> Unit,
     onThreads: (Int) -> Unit,
     onBoardStyle: (BoardStyle) -> Unit,
     onPieceStyle: (PieceStyle) -> Unit,
+    onEnableChessComSync: (List<String>, ChessComScanFrequency) -> Unit,
+    onDisableChessComSync: () -> Unit,
+    onCheckChessComNow: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var usernameFields by remember(chessComUsernames) {
+        val initialUsernames = chessComUsernames.take(3)
+        mutableStateOf(initialUsernames + List(3 - initialUsernames.size) { "" })
+    }
+    var scanFrequency by remember(chessComScanFrequency) { mutableStateOf(chessComScanFrequency) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Display & Engine Settings") },
         text = {
-            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
                 Text("Board style", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -763,7 +839,10 @@ private fun SettingsDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("Piece style", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     PieceStyle.entries.forEach { style ->
                         FilterChip(
                             selected = pieceStyle == style,
@@ -802,6 +881,69 @@ private fun SettingsDialog(
                         )
                     }
                 }
+                Spacer(Modifier.height(18.dp))
+                Text("Chess.com auto-import", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Monitors up to three public Chess.com usernames on your selected schedule; the first username is required, and no password is used. The first check alerts for only the newest existing game per username. Later completed games trigger notifications. Saved PGNs expire 3 days after completion; at most 30 are kept, oldest first. Tap a notification to load its PGN, then choose Analyze Game.",
+                    fontSize = 11.sp,
+                    color = Color(0xFFB4BAC6),
+                    lineHeight = 16.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("Scan frequency", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChessComScanFrequency.entries.forEach { frequency ->
+                        FilterChip(
+                            selected = scanFrequency == frequency,
+                            onClick = { scanFrequency = frequency },
+                            label = { Text(frequency.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Text(
+                    "Frequent checks are best-effort; Android may defer them, and Chess.com may cache archive data for up to a day.",
+                    fontSize = 10.sp,
+                    color = Color(0xFFB4BAC6),
+                    lineHeight = 14.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                usernameFields.forEachIndexed { index, username ->
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { updatedUsername ->
+                            usernameFields = usernameFields.toMutableList().also { it[index] = updatedUsername }
+                        },
+                        label = {
+                            Text(if (index == 0) "Chess.com username 1 (required)" else "Chess.com username ${index + 1} (optional)")
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onEnableChessComSync(usernameFields, scanFrequency) },
+                        enabled = usernameFields.first().isNotBlank()
+                    ) {
+                        Text("Save & Enable")
+                    }
+                    if (chessComSyncEnabled) {
+                        OutlinedButton(onClick = onCheckChessComNow) { Text("Check now") }
+                        OutlinedButton(onClick = onDisableChessComSync) { Text("Turn off") }
+                    }
+                }
+                val configuredUsernames = chessComUsernames.filter(String::isNotBlank)
+                Text(
+                    if (chessComSyncEnabled) "Monitoring ${configuredUsernames.joinToString { "@$it" }}" else "Automatic checks are off.",
+                    fontSize = 11.sp,
+                    color = if (chessComSyncEnabled) Accent else Color(0xFFB4BAC6)
+                )
+                if (!chessComSyncMessage.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(chessComSyncMessage, fontSize = 11.sp, color = Color(0xFFB4BAC6))
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
@@ -827,7 +969,7 @@ private fun LicenseDialog(onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Chess logic and PGN parsing: chesslib (Apache-2.0). Classic piece art: Cburnett (CC BY-SA 3.0). Pixel pieces and board skins use artwork supplied with this project.",
+                    "Chess logic and PGN parsing: chesslib (Apache-2.0). Classic piece art: Cburnett (CC BY-SA 3.0). Pixel pieces and board skins use artwork supplied with this project. Top-down material boards and pieces: Screaming Brain Studios, CC0 1.0.",
                     fontSize = 11.sp,
                     color = Color(0xFF8E96A5)
                 )

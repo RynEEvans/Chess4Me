@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,15 +27,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.chess4me.app.R
+import com.chess4me.app.data.EngineCandidate
 import com.chess4me.app.data.GamePosition
 import com.chess4me.app.data.WhiteEval
 import com.chess4me.app.data.uciToSquare
@@ -42,51 +48,120 @@ import com.chess4me.app.ui.theme.LastMoveHighlight
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.Square
 
-enum class BoardStyle(val label: String, val imageRes: Int? = null, val hasFrame: Boolean = false) {
+enum class BoardStyle(
+    val label: String,
+    val imageRes: Int? = null,
+    val hasFrame: Boolean = false,
+    val cropBottom: Boolean = false
+) {
     CLASSIC("Classic"),
     COPPER("Copper", R.drawable.board_art_copper),
     GREEN("Green", R.drawable.board_art_green),
     COPPER_FRAME("Copper frame", R.drawable.board_art_copper_frame, hasFrame = true),
-    GREEN_FRAME("Green frame", R.drawable.board_art_green_frame, hasFrame = true)
+    GREEN_FRAME("Green frame", R.drawable.board_art_green_frame, hasFrame = true),
+    GLASS_MARBLE("Glass / Marble", R.drawable.board_top_glass_marble, cropBottom = true),
+    GLASS_STONE("Glass / Stone", R.drawable.board_top_glass_stone, cropBottom = true),
+    GLASS_WOOD("Glass / Wood", R.drawable.board_top_glass_wood, cropBottom = true),
+    MARBLE_MARBLE("Marble / Marble", R.drawable.board_top_marble_marble, cropBottom = true),
+    MARBLE_STONE("Marble / Stone", R.drawable.board_top_marble_stone, cropBottom = true),
+    MARBLE_WOOD("Marble / Wood", R.drawable.board_top_marble_wood, cropBottom = true),
+    PLASTIC_MARBLE("Plastic / Marble", R.drawable.board_top_plastic_marble, cropBottom = true),
+    PLASTIC_METAL("Plastic / Metal", R.drawable.board_top_plastic_metal, cropBottom = true),
+    PLASTIC_WOOD("Plastic / Wood", R.drawable.board_top_plastic_wood, cropBottom = true),
+    WOOD_MARBLE("Wood / Marble", R.drawable.board_top_wood_marble, cropBottom = true),
+    WOOD_METAL("Wood / Metal", R.drawable.board_top_wood_metal, cropBottom = true),
+    WOOD_WOOD("Wood / Wood", R.drawable.board_top_wood_wood, cropBottom = true)
 }
 
-enum class PieceStyle(val label: String) {
-    CLASSIC("Classic"),
-    PIXEL("Pixel")
-}
+enum class PieceStyle(
+    val label: String,
+    private val whitePieces: IntArray,
+    private val blackPieces: IntArray
+) {
+    CLASSIC(
+        "Classic",
+        intArrayOf(
+            R.drawable.piece_white_k, R.drawable.piece_white_q, R.drawable.piece_white_r,
+            R.drawable.piece_white_b, R.drawable.piece_white_n, R.drawable.piece_white_p
+        ),
+        intArrayOf(
+            R.drawable.piece_black_k, R.drawable.piece_black_q, R.drawable.piece_black_r,
+            R.drawable.piece_black_b, R.drawable.piece_black_n, R.drawable.piece_black_p
+        )
+    ),
+    PIXEL(
+        "Pixel",
+        intArrayOf(
+            R.drawable.piece_pixel_white_k, R.drawable.piece_pixel_white_q, R.drawable.piece_pixel_white_r,
+            R.drawable.piece_pixel_white_b, R.drawable.piece_pixel_white_n, R.drawable.piece_pixel_white_p
+        ),
+        intArrayOf(
+            R.drawable.piece_pixel_black_k, R.drawable.piece_pixel_black_q, R.drawable.piece_pixel_black_r,
+            R.drawable.piece_pixel_black_b, R.drawable.piece_pixel_black_n, R.drawable.piece_pixel_black_p
+        )
+    ),
+    MARBLE(
+        "Marble",
+        intArrayOf(
+            R.drawable.piece_marble_white_k, R.drawable.piece_marble_white_q, R.drawable.piece_marble_white_r,
+            R.drawable.piece_marble_white_b, R.drawable.piece_marble_white_n, R.drawable.piece_marble_white_p
+        ),
+        intArrayOf(
+            R.drawable.piece_marble_black_k, R.drawable.piece_marble_black_q, R.drawable.piece_marble_black_r,
+            R.drawable.piece_marble_black_b, R.drawable.piece_marble_black_n, R.drawable.piece_marble_black_p
+        )
+    ),
+    PLASTIC(
+        "Plastic",
+        intArrayOf(
+            R.drawable.piece_plastic_white_k, R.drawable.piece_plastic_white_q, R.drawable.piece_plastic_white_r,
+            R.drawable.piece_plastic_white_b, R.drawable.piece_plastic_white_n, R.drawable.piece_plastic_white_p
+        ),
+        intArrayOf(
+            R.drawable.piece_plastic_black_k, R.drawable.piece_plastic_black_q, R.drawable.piece_plastic_black_r,
+            R.drawable.piece_plastic_black_b, R.drawable.piece_plastic_black_n, R.drawable.piece_plastic_black_p
+        )
+    ),
+    RUST(
+        "Rust",
+        intArrayOf(
+            R.drawable.piece_rust_white_k, R.drawable.piece_rust_white_q, R.drawable.piece_rust_white_r,
+            R.drawable.piece_rust_white_b, R.drawable.piece_rust_white_n, R.drawable.piece_rust_white_p
+        ),
+        intArrayOf(
+            R.drawable.piece_rust_black_k, R.drawable.piece_rust_black_q, R.drawable.piece_rust_black_r,
+            R.drawable.piece_rust_black_b, R.drawable.piece_rust_black_n, R.drawable.piece_rust_black_p
+        )
+    ),
+    WOOD(
+        "Wood",
+        intArrayOf(
+            R.drawable.piece_wood_white_k, R.drawable.piece_wood_white_q, R.drawable.piece_wood_white_r,
+            R.drawable.piece_wood_white_b, R.drawable.piece_wood_white_n, R.drawable.piece_wood_white_p
+        ),
+        intArrayOf(
+            R.drawable.piece_wood_black_k, R.drawable.piece_wood_black_q, R.drawable.piece_wood_black_r,
+            R.drawable.piece_wood_black_b, R.drawable.piece_wood_black_n, R.drawable.piece_wood_black_p
+        )
+    );
 
-private fun pieceDrawable(piece: Piece, style: PieceStyle): Int? {
-    return when (style) {
-        PieceStyle.CLASSIC -> when (piece) {
-            Piece.WHITE_KING -> R.drawable.piece_white_k
-            Piece.WHITE_QUEEN -> R.drawable.piece_white_q
-            Piece.WHITE_ROOK -> R.drawable.piece_white_r
-            Piece.WHITE_BISHOP -> R.drawable.piece_white_b
-            Piece.WHITE_KNIGHT -> R.drawable.piece_white_n
-            Piece.WHITE_PAWN -> R.drawable.piece_white_p
-            Piece.BLACK_KING -> R.drawable.piece_black_k
-            Piece.BLACK_QUEEN -> R.drawable.piece_black_q
-            Piece.BLACK_ROOK -> R.drawable.piece_black_r
-            Piece.BLACK_BISHOP -> R.drawable.piece_black_b
-            Piece.BLACK_KNIGHT -> R.drawable.piece_black_n
-            Piece.BLACK_PAWN -> R.drawable.piece_black_p
-            else -> null
+    fun drawableFor(piece: Piece): Int? {
+        val (index, resources) = when (piece) {
+            Piece.WHITE_KING -> 0 to whitePieces
+            Piece.WHITE_QUEEN -> 1 to whitePieces
+            Piece.WHITE_ROOK -> 2 to whitePieces
+            Piece.WHITE_BISHOP -> 3 to whitePieces
+            Piece.WHITE_KNIGHT -> 4 to whitePieces
+            Piece.WHITE_PAWN -> 5 to whitePieces
+            Piece.BLACK_KING -> 0 to blackPieces
+            Piece.BLACK_QUEEN -> 1 to blackPieces
+            Piece.BLACK_ROOK -> 2 to blackPieces
+            Piece.BLACK_BISHOP -> 3 to blackPieces
+            Piece.BLACK_KNIGHT -> 4 to blackPieces
+            Piece.BLACK_PAWN -> 5 to blackPieces
+            else -> return null
         }
-        PieceStyle.PIXEL -> when (piece) {
-            Piece.WHITE_KING -> R.drawable.piece_pixel_white_k
-            Piece.WHITE_QUEEN -> R.drawable.piece_pixel_white_q
-            Piece.WHITE_ROOK -> R.drawable.piece_pixel_white_r
-            Piece.WHITE_BISHOP -> R.drawable.piece_pixel_white_b
-            Piece.WHITE_KNIGHT -> R.drawable.piece_pixel_white_n
-            Piece.WHITE_PAWN -> R.drawable.piece_pixel_white_p
-            Piece.BLACK_KING -> R.drawable.piece_pixel_black_k
-            Piece.BLACK_QUEEN -> R.drawable.piece_pixel_black_q
-            Piece.BLACK_ROOK -> R.drawable.piece_pixel_black_r
-            Piece.BLACK_BISHOP -> R.drawable.piece_pixel_black_b
-            Piece.BLACK_KNIGHT -> R.drawable.piece_pixel_black_n
-            Piece.BLACK_PAWN -> R.drawable.piece_pixel_black_p
-            else -> null
-        }
+        return resources.getOrNull(index)
     }
 }
 
@@ -104,6 +179,7 @@ fun BoardPanel(
     flipped: Boolean,
     eval: WhiteEval?,
     bestMoveUci: String?,
+    suggestedMoves: List<EngineCandidate> = emptyList(),
     boardStyle: BoardStyle = BoardStyle.CLASSIC,
     pieceStyle: PieceStyle = PieceStyle.CLASSIC,
     modifier: Modifier = Modifier
@@ -122,6 +198,7 @@ fun BoardPanel(
                 position = position,
                 flipped = flipped,
                 bestMoveUci = bestMoveUci,
+                suggestedMoves = suggestedMoves,
                 boardStyle = boardStyle,
                 pieceStyle = pieceStyle,
                 modifier = Modifier.size(size)
@@ -159,6 +236,7 @@ private fun ChessBoard(
     position: GamePosition,
     flipped: Boolean,
     bestMoveUci: String?,
+    suggestedMoves: List<EngineCandidate>,
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
     modifier: Modifier = Modifier
@@ -181,7 +259,8 @@ private fun ChessBoard(
                 painter = painterResource(imageRes),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.FillBounds
+                contentScale = if (boardStyle.cropBottom) ContentScale.Crop else ContentScale.FillBounds,
+                alignment = Alignment.TopCenter
             )
         }
         val inset = if (boardStyle.hasFrame) maxWidth * (8f / 176f) else 0.dp
@@ -208,7 +287,7 @@ private fun ChessBoard(
                                     )
                             ) {
                                 val piece = position.board[8 - rank][file - 'a']
-                                pieceDrawable(piece, pieceStyle)?.let { res ->
+                                pieceStyle.drawableFor(piece)?.let { res ->
                                     Image(
                                         painter = painterResource(res),
                                         contentDescription = null,
@@ -240,37 +319,95 @@ private fun ChessBoard(
                     }
                 }
             }
-            if (bestFrom != null && bestTo != null) {
+            val arrowMoves = (listOfNotNull(bestMoveUci) + suggestedMoves.map { it.moveUci })
+                .distinct()
+                .take(3)
+            if (arrowMoves.isNotEmpty()) {
                 androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
                     val cell = size.width / 8f
-                    val start = Offset((bestFrom.second + 0.5f) * cell, (bestFrom.first + 0.5f) * cell)
-                    val end = Offset((bestTo.second + 0.5f) * cell, (bestTo.first + 0.5f) * cell)
-                    val color = Color(0xAA26C6DA)
-                    drawLine(
-                        color = color,
-                        start = start,
-                        end = end,
-                        strokeWidth = cell * 0.12f
+                    val colors = listOf(
+                        Color(0xD926C6DA),
+                        Color(0xAA66BB6A),
+                        Color(0xAAFFB74D)
                     )
-                    val angle = kotlin.math.atan2(end.y - start.y, end.x - start.x)
-                    val headLen = cell * 0.32f
-                    val wing = 0.5f
-                    val p1 = Offset(
-                        end.x - headLen * kotlin.math.cos(angle - wing),
-                        end.y - headLen * kotlin.math.sin(angle - wing)
-                    )
-                    val p2 = Offset(
-                        end.x - headLen * kotlin.math.cos(angle + wing),
-                        end.y - headLen * kotlin.math.sin(angle + wing)
-                    )
-                    val path = Path().apply {
-                        moveTo(end.x, end.y)
-                        lineTo(p1.x, p1.y)
-                        lineTo(p2.x, p2.y)
-                        close()
+                    arrowMoves.forEachIndexed { index, uci ->
+                        val from = uciToSquare(uci, 0)?.let { displayCoords(it, flipped) } ?: return@forEachIndexed
+                        val to = uciToSquare(uci, 1)?.let { displayCoords(it, flipped) } ?: return@forEachIndexed
+                        val start = Offset((from.second + 0.5f) * cell, (from.first + 0.5f) * cell)
+                        val end = Offset((to.second + 0.5f) * cell, (to.first + 0.5f) * cell)
+                        val color = colors[index]
+                        drawLine(
+                            color = color,
+                            start = start,
+                            end = end,
+                            strokeWidth = cell * if (index == 0) 0.12f else 0.085f,
+                            cap = StrokeCap.Round
+                        )
+                        val angle = kotlin.math.atan2(end.y - start.y, end.x - start.x)
+                        val headLen = cell * 0.3f
+                        val wing = 0.52f
+                        val p1 = Offset(
+                            end.x - headLen * kotlin.math.cos(angle - wing),
+                            end.y - headLen * kotlin.math.sin(angle - wing)
+                        )
+                        val p2 = Offset(
+                            end.x - headLen * kotlin.math.cos(angle + wing),
+                            end.y - headLen * kotlin.math.sin(angle + wing)
+                        )
+                        val path = Path().apply {
+                            moveTo(end.x, end.y)
+                            lineTo(p1.x, p1.y)
+                            lineTo(p2.x, p2.y)
+                            close()
+                        }
+                        drawPath(path, color = color)
                     }
-                    drawPath(path, color = color)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun FullscreenBoardDialog(
+    position: GamePosition,
+    flipped: Boolean,
+    eval: WhiteEval?,
+    bestMoveUci: String?,
+    suggestedMoves: List<EngineCandidate>,
+    boardStyle: BoardStyle,
+    pieceStyle: PieceStyle,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize().background(Color(0xFF111318))
+        ) {
+            val boardSize = minOf(maxWidth - 42.dp, maxHeight - 32.dp).coerceAtLeast(120.dp)
+            Row(
+                modifier = Modifier.align(Alignment.Center),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                EvalBar(eval = eval, modifier = Modifier.width(20.dp).height(boardSize))
+                Spacer(Modifier.width(6.dp))
+                ChessBoard(
+                    position = position,
+                    flipped = flipped,
+                    bestMoveUci = bestMoveUci,
+                    suggestedMoves = suggestedMoves,
+                    boardStyle = boardStyle,
+                    pieceStyle = pieceStyle,
+                    modifier = Modifier.size(boardSize)
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "Close full-screen board", tint = Color.White)
             }
         }
     }

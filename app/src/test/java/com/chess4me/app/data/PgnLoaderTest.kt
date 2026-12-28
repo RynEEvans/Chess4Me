@@ -30,4 +30,24 @@ class PgnLoaderTest {
             PgnLoader.parse("[White \"Alice\"]\n\n1. not-a-move")
         }
     }
+
+    @Test
+    fun parsesChessComArchivePgn() {
+        val pgn = """[Event ""]
+[Site "Chess.com"]
+[Date "2009.10.01"]
+[CurrentPosition "r2q1rk1/3nppbp/2pp1np1/pp4Nb/3PP1P1/PBN1B2P/1PPQ1P2/R3K2R b KQ g3 1 12"]
+[White "Mainline_Novelty"]
+[Black "erik"]
+[Result "1-0"]
+
+1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Be3 Bg7 5. Qd2 c6 6. Nf3 Bg4
+7. Bc4 b5 8. Bb3 a5 9. a3 Nbd7 10. Ng5 O-O 11. h3 Bh5 12. g4 1-0"""
+
+        val game = PgnLoader.parse(pgn)
+
+        assertEquals("Mainline_Novelty", game.white)
+        assertEquals("erik", game.black)
+        assertEquals(23, game.plies)
+    }
 }

@@ -14,10 +14,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val viewModel = ViewModelProvider(this, ReviewViewModel.Factory(this))[ReviewViewModel::class.java]
+        intent.getStringExtra(EXTRA_CHESS_COM_GAME_ID)?.let(viewModel::loadChessComGame)
         setContent {
             Chess4MeTheme {
                 ReviewScreen(viewModel)
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_CHESS_COM_GAME_ID)?.let { gameId ->
+            ViewModelProvider(this, ReviewViewModel.Factory(this))[ReviewViewModel::class.java]
+                .loadChessComGame(gameId)
+        }
+    }
+
+    companion object {
+        const val EXTRA_CHESS_COM_GAME_ID = "com.chess4me.app.CHESS_COM_GAME_ID"
     }
 }

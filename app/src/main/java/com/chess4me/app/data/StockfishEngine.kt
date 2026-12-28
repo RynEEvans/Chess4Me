@@ -37,7 +37,8 @@ class StockfishEngine(private val binaryPath: String) {
     @Volatile private var pending: Pending? = null
 
     private class Pending(val deferred: CompletableDeferred<EngineAnalysis>) {
-        var best: EngineAnalysis = EngineAnalysis()
+        var maxDepth = -1
+        val variations = mutableMapOf<Int, EngineAnalysis>()
     }
 
     val isRunning: Boolean get() = process?.isAlive == true
@@ -85,6 +86,7 @@ class StockfishEngine(private val binaryPath: String) {
         withTimeout(15_000) { uciOk.await() }
         send("setoption name Threads value $threads")
         send("setoption name Hash value $hashMb")
+        send("setoption name MultiPV value $CANDIDATE_MOVE_COUNT")
         send("isready")
         withTimeout(15_000) { readyOk.await() }
         Log.i(TAG, "Stockfish 19 started")
@@ -161,16 +163,31 @@ class StockfishEngine(private val binaryPath: String) {
             line == "readyok" -> readyOk.complete(Unit)
             line.startsWith("info ") -> {
                 val p = pending ?: return
-                val parsed = parseInfo(line) ?: return
-                if (parsed.depth >= p.best.depth) {
-                    p.best = parsed
+                val parsed = UciInfoParser.parse(line) ?: return
+                if (parsed.analysis.depth > p.maxDepth) {
+                    p.maxDepth = parsed.analysis.depth
+                    p.variations.entries.removeIf { it.value.depth < p.maxDepth }
+                }
+                if (parsed.analysis.depth == p.maxDepth) {
+                    p.variations[parsed.multiPv] = parsed.analysis
                 }
             }
             line.startsWith("bestmove ") -> {
                 val p = pending ?: return
                 val move = line.substringAfter("bestmove ").substringBefore(' ').trim()
-                val best = p.best.copy(
-                    bestMoveUci = move.takeIf { it != "(none)" && it.isNotEmpty() }
+                val candidates = p.variations.toSortedMap().values.mapNotNull { variation ->
+                    variation.pv.firstOrNull()?.let { firstMove ->
+                        EngineCandidate(
+                            moveUci = firstMove,
+                            scoreCp = variation.scoreCp,
+                            mateIn = variation.mateIn,
+                            depth = variation.depth
+                        )
+                    }
+                }.distinctBy { it.moveUci }
+                val best = (p.variations[1] ?: EngineAnalysis()).copy(
+                    bestMoveUci = move.takeIf { it != "(none)" && it.isNotEmpty() },
+                    candidates = candidates
                 )
                 pending = null
                 p.deferred.complete(best)
@@ -178,8 +195,19 @@ class StockfishEngine(private val binaryPath: String) {
         }
     }
 
-    private fun parseInfo(line: String): EngineAnalysis? {
-        val tokens = line.split(' ')
+    companion object {
+        private const val TAG = "StockfishEngine"
+        private const val CANDIDATE_MOVE_COUNT = 3
+    }
+}
+
+internal data class ParsedEngineInfo(val multiPv: Int, val analysis: EngineAnalysis)
+
+internal object UciInfoParser {
+    fun parse(line: String): ParsedEngineInfo? {
+        val tokens = line.trim().split(Regex("\\s+"))
+        if (tokens.firstOrNull() != "info") return null
+
         var depth = -1
         var scoreCp: Int? = null
         var mateIn: Int? = null
@@ -203,18 +231,23 @@ class StockfishEngine(private val binaryPath: String) {
                 "nodes" -> { i++; nodes = tokens.getOrNull(i)?.toLongOrNull() ?: 0L }
                 "nps" -> { i++; nps = tokens.getOrNull(i)?.toLongOrNull() ?: 0L }
                 "pv" -> {
-                    i++
-                    pv = tokens.drop(i).takeWhile { !it.startsWith("info") }
+                    pv = tokens.drop(i + 1)
                     break
                 }
             }
             i++
         }
-        if (multiPv != 1 || depth < 1 || (scoreCp == null && mateIn == null)) return null
-        return EngineAnalysis(scoreCp = scoreCp, mateIn = mateIn, depth = depth, pv = pv, nodes = nodes, nps = nps)
-    }
-
-    companion object {
-        private const val TAG = "StockfishEngine"
+        if (depth < 1 || multiPv < 1 || (scoreCp == null && mateIn == null)) return null
+        return ParsedEngineInfo(
+            multiPv = multiPv,
+            analysis = EngineAnalysis(
+                scoreCp = scoreCp,
+                mateIn = mateIn,
+                depth = depth,
+                pv = pv,
+                nodes = nodes,
+                nps = nps
+            )
+        )
     }
 }

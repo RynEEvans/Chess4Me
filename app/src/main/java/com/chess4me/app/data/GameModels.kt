@@ -46,7 +46,8 @@ data class EngineAnalysis(
     val depth: Int = 0,
     val pv: List<String> = emptyList(),
     val nodes: Long = 0L,
-    val nps: Long = 0L
+    val nps: Long = 0L,
+    val candidates: List<EngineCandidate> = emptyList()
 ) {
     /** Converts a Stockfish score (side-to-move perspective) to White's perspective. */
     fun whiteScore(sideToMove: Side): WhiteEval {
@@ -58,6 +59,13 @@ data class EngineAnalysis(
         return WhiteEval(sign * cp, null)
     }
 }
+
+data class EngineCandidate(
+    val moveUci: String,
+    val scoreCp: Int?,
+    val mateIn: Int?,
+    val depth: Int
+)
 
 data class WhiteEval(val cp: Int, val mateIn: Int?) {
     val display: String
