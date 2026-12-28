@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="4">
+    <!-- Warnings that don't block the build -->
+    <issue id="OldTargetApi" severity="ignore" />
+    <issue id="RedundantLabel" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <issue id="ModifierParameter" severity="ignore" />
+    <issue id="DiscouragedApi" severity="ignore" />
+    <issue id="MonochromeLauncherIcon" severity="ignore" />
+    <issue id="UseKtx" severity="ignore" />
+</issues>

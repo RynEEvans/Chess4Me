@@ -33,6 +33,12 @@ object ReviewEngine {
             val after = evals[ply]
             val bestUci = analyses.getOrNull(ply - 1)?.bestMoveUci
 
+            // Skip moves where we don't have valid analysis (scoreCp or mateIn is null)
+            val beforeAnalysis = analyses.getOrNull(ply - 1)
+            val afterAnalysis = analyses.getOrNull(ply)
+            if (beforeAnalysis?.scoreCp == null && beforeAnalysis?.mateIn == null) continue
+            if (afterAnalysis?.scoreCp == null && afterAnalysis?.mateIn == null) continue
+
             val rawLoss = (before.cp - after.cp) * sign
             val lossCp = rawLoss.coerceIn(0, MATE_CAP)
 

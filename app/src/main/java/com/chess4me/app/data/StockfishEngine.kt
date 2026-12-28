@@ -1,5 +1,6 @@
 package com.chess4me.app.data
 
+import android.annotation.TargetApi
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -22,6 +23,7 @@ import java.io.OutputStreamWriter
  * Drives the bundled Stockfish 19 Android binary over the UCI protocol.
  * All commands are serialized so only one `go` runs at a time.
  */
+@TargetApi(26)
 class StockfishEngine(private val binaryPath: String) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

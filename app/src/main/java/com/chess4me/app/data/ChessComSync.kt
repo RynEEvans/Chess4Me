@@ -568,16 +568,37 @@ private object ChessComNotifier {
         )
         val date = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
             .format(Date(game.endTime * 1000L))
-        NotificationManagerCompat.from(context).notify(
-            gameId.hashCode(),
-            NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(com.chess4me.app.R.drawable.ic_notification_king)
-                .setContentTitle("${game.white} vs ${game.black}")
-                .setContentText("$date · tap to open and analyze")
-                .setStyle(NotificationCompat.BigTextStyle().bigText("$date · tap to open this game in Chess4Me."))
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-                .build()
-        )
+        
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                NotificationManagerCompat.from(context).notify(
+                    gameId.hashCode(),
+                    NotificationCompat.Builder(context, CHANNEL_ID)
+                        .setSmallIcon(com.chess4me.app.R.drawable.ic_notification_king)
+                        .setContentTitle("${game.white} vs ${game.black}")
+                        .setContentText("$date · tap to open and analyze")
+                        .setStyle(NotificationCompat.BigTextStyle().bigText("$date · tap to open this game in Chess4Me."))
+                        .setContentIntent(pendingIntent)
+                        .setAutoCancel(true)
+                        .build()
+                )
+            }
+        } else {
+            NotificationManagerCompat.from(context).notify(
+                gameId.hashCode(),
+                NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(com.chess4me.app.R.drawable.ic_notification_king)
+                    .setContentTitle("${game.white} vs ${game.black}")
+                    .setContentText("$date · tap to open and analyze")
+                    .setStyle(NotificationCompat.BigTextStyle().bigText("$date · tap to open this game in Chess4Me."))
+                    .setContentIntent(pendingIntent)
+                    .setAutoCancel(true)
+                    .build()
+            )
+        }
     }
 }

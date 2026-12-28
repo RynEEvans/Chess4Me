@@ -257,6 +257,8 @@ private fun ChessBoard(
     val ranks = if (flipped) (1..8) else (8 downTo 1)
     val files = if (flipped) ('h' downTo 'a') else ('a'..'h')
 
+    // Note: position.from and position.to represent the move THAT LED TO this position
+    // So they are correct for highlighting the last move played
     val lastFrom = position.from?.let { displayCoords(it, flipped) }
     val lastTo = position.to?.let { displayCoords(it, flipped) }
     val bestFrom = bestMoveUci?.let { uciToSquare(it, 0) }?.let { displayCoords(it, flipped) }

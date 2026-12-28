@@ -103,6 +103,9 @@ object PgnLoader {
             val uci = move.toString()
             val side = backup.sideToMove
             uciMoves.add(uci)
+            if (index < 5) {
+                println("DEBUG: index=$index SAN=$san UCI=$uci from=${move.from} to=${move.to} backup_size=${board.backup.size}")
+            }
             positions.add(
                 GamePosition(
                     ply = positions.size,
