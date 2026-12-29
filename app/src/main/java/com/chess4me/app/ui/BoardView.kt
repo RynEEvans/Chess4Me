@@ -41,6 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.chess4me.app.R
 import com.chess4me.app.data.EngineCandidate
 import com.chess4me.app.data.GamePosition
+import com.chess4me.app.data.MoveQuality
 import com.chess4me.app.data.WhiteEval
 import com.chess4me.app.data.uciToSquare
 import com.chess4me.app.ui.theme.BestMoveHighlight
@@ -183,6 +184,7 @@ fun BoardPanel(
     flipped: Boolean,
     eval: WhiteEval?,
     bestMoveUci: String?,
+    blunderSquare: Square? = null,
     suggestedMoves: List<EngineCandidate> = emptyList(),
     showMoveArrows: Boolean = true,
     boardStyle: BoardStyle = BoardStyle.CLASSIC,
@@ -209,6 +211,7 @@ fun BoardPanel(
                 position = position,
                 flipped = flipped,
                 bestMoveUci = bestMoveUci,
+                blunderSquare = blunderSquare,
                 suggestedMoves = suggestedMoves,
                 showMoveArrows = showMoveArrows,
                 boardStyle = boardStyle,
@@ -248,6 +251,7 @@ private fun ChessBoard(
     position: GamePosition,
     flipped: Boolean,
     bestMoveUci: String?,
+    blunderSquare: Square?,
     suggestedMoves: List<EngineCandidate>,
     showMoveArrows: Boolean,
     boardStyle: BoardStyle,
@@ -261,6 +265,7 @@ private fun ChessBoard(
     // So they are correct for highlighting the last move played
     val lastFrom = position.from?.let { displayCoords(it, flipped) }
     val lastTo = position.to?.let { displayCoords(it, flipped) }
+    val blunder = blunderSquare?.let { displayCoords(it, flipped) }
     val bestFrom = bestMoveUci?.let { uciToSquare(it, 0) }?.let { displayCoords(it, flipped) }
     val bestTo = bestMoveUci?.let { uciToSquare(it, 1) }?.let { displayCoords(it, flipped) }
 
@@ -287,6 +292,7 @@ private fun ChessBoard(
                             val light = (row + col) % 2 == 0
                             val base = if (light) BoardLight else BoardDark
                             val isLast = (col to row) == lastFrom || (col to row) == lastTo
+                            val isBlunder = (col to row) == blunder
                             val isBest = (col to row) == bestFrom || (col to row) == bestTo
                             Box(
                                 modifier = Modifier
@@ -294,8 +300,9 @@ private fun ChessBoard(
                                     .fillMaxHeight()
                                     .background(
                                         when {
-                                            isLast -> LastMoveHighlight.copy(alpha = 0.72f)
+                                            isBlunder -> Color(MoveQuality.BLUNDER.color).copy(alpha = 0.72f)
                                             isBest -> BestMoveHighlight.copy(alpha = 0.55f)
+                                            isLast -> LastMoveHighlight.copy(alpha = 0.72f)
                                             boardStyle.imageRes == null -> base
                                             else -> Color.Transparent
                                         }
@@ -393,6 +400,7 @@ fun FullscreenBoardDialog(
     flipped: Boolean,
     eval: WhiteEval?,
     bestMoveUci: String?,
+    blunderSquare: Square? = null,
     suggestedMoves: List<EngineCandidate>,
     showMoveArrows: Boolean,
     boardStyle: BoardStyle,
@@ -409,30 +417,36 @@ fun FullscreenBoardDialog(
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize().background(Color(0xFF111318))
         ) {
-            val boardSize = minOf(maxWidth - 42.dp, maxHeight - 32.dp).coerceAtLeast(120.dp)
-            Row(
+            val boardSize = minOf(maxWidth - 42.dp, maxHeight - 88.dp).coerceAtLeast(120.dp)
+            Column(
                 modifier = Modifier.align(Alignment.Center),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                EvalBar(eval = eval, modifier = Modifier.width(20.dp).height(boardSize))
-                Spacer(Modifier.width(6.dp))
-                Box(modifier = Modifier.size(boardSize)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    EvalBar(eval = eval, modifier = Modifier.width(20.dp).height(boardSize))
+                    Spacer(Modifier.width(6.dp))
                     ChessBoard(
                         position = position,
                         flipped = flipped,
                         bestMoveUci = bestMoveUci,
+                        blunderSquare = blunderSquare,
                         suggestedMoves = suggestedMoves,
                         showMoveArrows = showMoveArrows,
                         boardStyle = boardStyle,
                         pieceStyle = pieceStyle,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.size(boardSize)
                     )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.width(boardSize),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     IconButton(
                         onClick = { onStep(-1) },
                         enabled = ply > 0,
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(8.dp)
+                            .size(48.dp)
                             .background(Color(0xB3111318), RoundedCornerShape(50))
                     ) {
                         Icon(
@@ -441,12 +455,12 @@ fun FullscreenBoardDialog(
                             tint = if (ply > 0) Color.White else Color.White.copy(alpha = 0.35f)
                         )
                     }
+                    Spacer(Modifier.weight(1f))
                     IconButton(
                         onClick = { onStep(1) },
                         enabled = ply < totalPlies,
                         modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(8.dp)
+                            .size(48.dp)
                             .background(Color(0xB3111318), RoundedCornerShape(50))
                     ) {
                         Icon(

@@ -54,6 +54,14 @@ private data class ChessComAccountSyncResult(
     val cleanup: PendingGameCleanupResult = PendingGameCleanupResult()
 )
 
+data class SavedChessComGame(
+    val gameId: String,
+    val username: String,
+    val white: String,
+    val black: String,
+    val completedAtMillis: Long
+)
+
 enum class ChessComScanFrequency(
     val label: String,
     val interval: Long,
@@ -335,7 +343,15 @@ class ChessComSyncWorker(
         }
 
         readyGames.forEach { game ->
-            ChessComPendingGames.save(applicationContext, gameId(game.url), game.pgn, game.endTime)
+            ChessComPendingGames.save(
+                applicationContext,
+                gameId(game.url),
+                game.pgn,
+                game.endTime,
+                username,
+                game.white,
+                game.black
+            )
         }
         val cleanup = ChessComPendingGames.prune(applicationContext)
         val retainedGames = readyGames.filter { pendingGameFile(gameId(it.url)).exists() }
@@ -508,13 +524,84 @@ object ChessComPendingGames {
     fun file(context: Context, gameId: String) =
         File(context.applicationContext.filesDir, "chess_com_games/$gameId.pgn")
 
-    fun save(context: Context, gameId: String, pgn: String, endTime: Long) {
+    private fun metadataFile(context: Context, gameId: String) =
+        File(file(context, gameId).parentFile, "$gameId.json")
+
+    fun save(
+        context: Context,
+        gameId: String,
+        pgn: String,
+        endTime: Long,
+        username: String,
+        white: String,
+        black: String
+    ) {
         val gameFile = file(context, gameId)
+        val metadata = metadataFile(context, gameId)
         gameFile.parentFile?.mkdirs()
         gameFile.writeText(pgn)
         if (!gameFile.setLastModified(endTime * 1000L)) {
             gameFile.delete()
             throw IOException("Could not record the game's completion time.")
+        }
+        val metadataContents = JSONObject()
+            .put("username", username)
+            .put("white", white)
+            .put("black", black)
+            .toString()
+        try {
+            metadata.writeText(metadataContents)
+        } catch (error: IOException) {
+            gameFile.delete()
+            metadata.delete()
+            throw error
+        }
+    }
+
+    fun list(context: Context): List<SavedChessComGame> {
+        val directory = File(context.applicationContext.filesDir, "chess_com_games")
+        if (!directory.exists()) return emptyList()
+        val files = directory.listFiles()
+            ?: throw IOException("Could not list saved Chess.com games.")
+        return files.asSequence()
+            .filter { it.isFile && it.extension == "pgn" }
+            .map { gameFile ->
+                val metadata = metadataFile(context, gameFile.nameWithoutExtension)
+                if (metadata.exists()) {
+                    try {
+                        val values = JSONObject(metadata.readText())
+                        SavedChessComGame(
+                            gameId = gameFile.nameWithoutExtension,
+                            username = values.getString("username"),
+                            white = values.getString("white"),
+                            black = values.getString("black"),
+                            completedAtMillis = gameFile.lastModified()
+                        )
+                    } catch (error: org.json.JSONException) {
+                        throw IOException("Could not read saved game details for ${gameFile.name}.", error)
+                    }
+                } else {
+                    SavedChessComGame(
+                        gameId = gameFile.nameWithoutExtension,
+                        username = "Unknown username",
+                        white = "Saved Chess.com game",
+                        black = "",
+                        completedAtMillis = gameFile.lastModified()
+                    )
+                }
+            }
+            .sortedByDescending { it.completedAtMillis }
+            .toList()
+    }
+
+    fun delete(context: Context, gameId: String) {
+        val gameFile = file(context, gameId)
+        if (!gameFile.delete() && gameFile.exists()) {
+            throw IOException("Could not delete the saved Chess.com game.")
+        }
+        val metadata = metadataFile(context, gameId)
+        if (!metadata.delete() && metadata.exists()) {
+            throw IOException("Could not delete the saved Chess.com game details.")
         }
     }
 
@@ -525,6 +612,10 @@ object ChessComPendingGames {
         (toDelete.expired + toDelete.overLimit).forEach { gameFile ->
             if (!gameFile.delete() && gameFile.exists()) {
                 throw IOException("Could not delete ${gameFile.name}.")
+            }
+            val metadata = metadataFile(context, gameFile.nameWithoutExtension)
+            if (!metadata.delete() && metadata.exists()) {
+                throw IOException("Could not delete saved game details for ${gameFile.name}.")
             }
             cancelNotification(context, gameFile.nameWithoutExtension)
         }

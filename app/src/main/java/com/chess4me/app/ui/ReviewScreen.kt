@@ -3,6 +3,7 @@ package com.chess4me.app.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -83,10 +84,13 @@ import com.chess4me.app.data.MoveQuality
 import com.chess4me.app.data.ChessComScanFrequency
 import com.chess4me.app.data.PgnLoader
 import com.chess4me.app.data.ReviewEngine
+import com.chess4me.app.data.SavedChessComGame
 import com.chess4me.app.ui.theme.Accent
 import com.chess4me.app.ui.theme.Surface
 import com.chess4me.app.ui.theme.SurfaceElevated
 import com.github.bhlangonijr.chesslib.Side
+import java.text.DateFormat
+import java.util.Date
 import kotlin.math.ceil
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,10 +100,15 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
     val context = LocalContext.current
     var pgnText by remember { mutableStateOf("") }
     var showFullscreenBoard by remember { mutableStateOf(false) }
+    var showChessComImport by remember { mutableStateOf(false) }
     var syncRequestAwaitingNotificationPermission by remember {
         mutableStateOf<Pair<List<String>, ChessComScanFrequency>?>(null)
     }
     var reviewRequestAwaitingNotificationPermission by remember { mutableStateOf(false) }
+    BackHandler(enabled = showChessComImport) { showChessComImport = false }
+    LaunchedEffect(showChessComImport) {
+        if (showChessComImport) viewModel.refreshChessComSavedGames()
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -230,28 +239,15 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                 boardStyle = ui.boardStyle,
                 pieceStyle = ui.pieceStyle,
                 showMoveArrows = ui.showMoveArrows,
-                chessComUsernames = ui.chessComUsernames,
-                chessComSyncEnabled = ui.chessComSyncEnabled,
-                chessComScanFrequency = ui.chessComScanFrequency,
-                chessComSyncMessage = ui.chessComSyncMessage,
                 onDepth = { viewModel.setDepth(it) },
                 onThreads = { viewModel.setThreads(it) },
                 onBoardStyle = viewModel::setBoardStyle,
                 onPieceStyle = viewModel::setPieceStyle,
                 onShowMoveArrows = viewModel::setShowMoveArrows,
-                onEnableChessComSync = { usernames, frequency ->
-                    if (Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        syncRequestAwaitingNotificationPermission = usernames.toList() to frequency
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        viewModel.enableChessComSync(usernames, frequency)
-                    }
+                onOpenChessComImport = {
+                    viewModel.setShowSettings(false)
+                    showChessComImport = true
                 },
-                onDisableChessComSync = viewModel::disableChessComSync,
-                onCheckChessComNow = viewModel::checkChessComNow,
                 onDismiss = { viewModel.setShowSettings(false) }
             )
         }
@@ -265,11 +261,19 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
             val position = game?.positions?.getOrNull(ui.ply)
             if (position != null) {
                 val analysis = ui.liveAnalysis ?: ui.analyses.getOrNull(ui.ply)
+                val blunderSquare = if (
+                    ui.reviews.firstOrNull { it.ply == ui.ply }?.quality == MoveQuality.BLUNDER
+                ) {
+                    position.to
+                } else {
+                    null
+                }
                 FullscreenBoardDialog(
                     position = position,
                     flipped = ui.flipBoard,
                     eval = analysis?.whiteScore(position.sideToMove),
                     bestMoveUci = analysis?.bestMoveUci,
+                    blunderSquare = blunderSquare,
                     suggestedMoves = analysis?.candidates.orEmpty(),
                     showMoveArrows = ui.showMoveArrows,
                     boardStyle = ui.boardStyle,
@@ -296,6 +300,35 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                 onDismissRequest = viewModel::clearInfo,
                 text = { Text(message) },
                 confirmButton = { TextButton(onClick = viewModel::clearInfo) { Text("OK") } }
+            )
+        }
+
+        if (showChessComImport) {
+            ChessComImportScreen(
+                chessComUsernames = ui.chessComUsernames,
+                chessComSyncEnabled = ui.chessComSyncEnabled,
+                chessComScanFrequency = ui.chessComScanFrequency,
+                chessComSyncMessage = ui.chessComSyncMessage,
+                chessComSavedGames = ui.chessComSavedGames,
+                onEnableChessComSync = { usernames, frequency ->
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        syncRequestAwaitingNotificationPermission = usernames.toList() to frequency
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.enableChessComSync(usernames, frequency)
+                    }
+                },
+                onDisableChessComSync = viewModel::disableChessComSync,
+                onCheckChessComNow = viewModel::checkChessComNow,
+                onOpenGame = { gameId ->
+                    if (viewModel.loadChessComGame(gameId)) {
+                        showChessComImport = false
+                    }
+                },
+                onBack = { showChessComImport = false }
             )
         }
     }
@@ -359,6 +392,7 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, landscape: Bool
     val eval = analysis?.whiteScore(pos.sideToMove)
     val bestMove = analysis?.bestMoveUci
     val lastReview = ui.reviews.firstOrNull { it.ply == ui.ply }
+    val blunderSquare = if (lastReview?.quality == MoveQuality.BLUNDER) pos.to else null
     val material = ReviewEngine.materialAdvantage(game, ui.ply)
     val whiteMat = if (material > 0) " (+$material)" else ""
     val blackMat = if (material < 0) " (+${-material})" else ""
@@ -409,6 +443,7 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, landscape: Bool
             flipped = ui.flipBoard,
             eval = eval,
             bestMoveUci = bestMove,
+            blunderSquare = blunderSquare,
             suggestedMoves = analysis?.candidates.orEmpty(),
             showMoveArrows = ui.showMoveArrows,
             boardStyle = ui.boardStyle,
@@ -839,25 +874,14 @@ private fun SettingsDialog(
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
     showMoveArrows: Boolean,
-    chessComUsernames: List<String>,
-    chessComSyncEnabled: Boolean,
-    chessComScanFrequency: ChessComScanFrequency,
-    chessComSyncMessage: String?,
     onDepth: (Int) -> Unit,
     onThreads: (Int) -> Unit,
     onBoardStyle: (BoardStyle) -> Unit,
     onPieceStyle: (PieceStyle) -> Unit,
     onShowMoveArrows: (Boolean) -> Unit,
-    onEnableChessComSync: (List<String>, ChessComScanFrequency) -> Unit,
-    onDisableChessComSync: () -> Unit,
-    onCheckChessComNow: () -> Unit,
+    onOpenChessComImport: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var usernameFields by remember(chessComUsernames) {
-        val initialUsernames = chessComUsernames.take(3)
-        mutableStateOf(initialUsernames + List(3 - initialUsernames.size) { "" })
-    }
-    var scanFrequency by remember(chessComScanFrequency) { mutableStateOf(chessComScanFrequency) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Display & Engine Settings") },
@@ -931,72 +955,163 @@ private fun SettingsDialog(
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                Text("Chess.com auto-import", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Monitors up to three public Chess.com usernames on your selected schedule; the first username is required, and no password is used. The first check alerts for only the newest existing game per username. Later completed games trigger notifications. Saved PGNs expire 3 days after completion; at most 30 are kept, oldest first. Tap a notification to load its PGN, then choose Analyze Game.",
-                    fontSize = 11.sp,
-                    color = Color(0xFFB4BAC6),
-                    lineHeight = 16.sp
-                )
-                Spacer(Modifier.height(8.dp))
-                Text("Scan frequency", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChessComScanFrequency.entries.forEach { frequency ->
-                        FilterChip(
-                            selected = scanFrequency == frequency,
-                            onClick = { scanFrequency = frequency },
-                            label = { Text(frequency.label, fontSize = 11.sp) }
-                        )
-                    }
-                }
-                Text(
-                    "Frequent checks are best-effort; Android may defer them, and Chess.com may cache archive data for up to a day.",
-                    fontSize = 10.sp,
-                    color = Color(0xFFB4BAC6),
-                    lineHeight = 14.sp
-                )
-                Spacer(Modifier.height(8.dp))
-                usernameFields.forEachIndexed { index, username ->
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { updatedUsername ->
-                            usernameFields = usernameFields.toMutableList().also { it[index] = updatedUsername }
-                        },
-                        label = {
-                            Text(if (index == 0) "Chess.com username 1 (required)" else "Chess.com username ${index + 1} (optional)")
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onEnableChessComSync(usernameFields, scanFrequency) },
-                        enabled = usernameFields.first().isNotBlank()
-                    ) {
-                        Text("Save & Enable")
-                    }
-                    if (chessComSyncEnabled) {
-                        OutlinedButton(onClick = onCheckChessComNow) { Text("Check now") }
-                        OutlinedButton(onClick = onDisableChessComSync) { Text("Turn off") }
-                    }
-                }
-                val configuredUsernames = chessComUsernames.filter(String::isNotBlank)
-                Text(
-                    if (chessComSyncEnabled) "Monitoring ${configuredUsernames.joinToString { "@$it" }}" else "Automatic checks are off.",
-                    fontSize = 11.sp,
-                    color = if (chessComSyncEnabled) Accent else Color(0xFFB4BAC6)
-                )
-                if (!chessComSyncMessage.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(chessComSyncMessage, fontSize = 11.sp, color = Color(0xFFB4BAC6))
+                OutlinedButton(onClick = onOpenChessComImport, modifier = Modifier.fillMaxWidth()) {
+                    Text("Chess.com auto-import")
                 }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChessComImportScreen(
+    chessComUsernames: List<String>,
+    chessComSyncEnabled: Boolean,
+    chessComScanFrequency: ChessComScanFrequency,
+    chessComSyncMessage: String?,
+    chessComSavedGames: List<SavedChessComGame>,
+    onEnableChessComSync: (List<String>, ChessComScanFrequency) -> Unit,
+    onDisableChessComSync: () -> Unit,
+    onCheckChessComNow: () -> Unit,
+    onOpenGame: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    var usernameFields by remember(chessComUsernames) {
+        val initialUsernames = chessComUsernames.take(3)
+        mutableStateOf(initialUsernames + List(3 - initialUsernames.size) { "" })
+    }
+    var scanFrequency by remember(chessComScanFrequency) { mutableStateOf(chessComScanFrequency) }
+    Column(
+        modifier = Modifier.fillMaxSize().background(Surface)
+    ) {
+        TopAppBar(
+            title = { Text("Chess.com auto-import") },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Surface,
+                titleContentColor = Color.White
+            )
+        )
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "Monitors up to three public Chess.com usernames on your selected schedule. The first username is required; no password is used. The first check alerts only for the newest existing game per username. Later completed games trigger notifications. Saved PGNs expire after 3 days, with at most 30 kept (oldest first). Tap a notification to load its PGN, then choose Analyze Game.",
+                fontSize = 13.sp,
+                color = Color(0xFFB4BAC6),
+                lineHeight = 19.sp
+            )
+            Text("Scan frequency", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChessComScanFrequency.entries.forEach { frequency ->
+                    FilterChip(
+                        selected = scanFrequency == frequency,
+                        onClick = { scanFrequency = frequency },
+                        label = { Text(frequency.label) }
+                    )
+                }
+            }
+            Text(
+                "Frequent checks are best-effort; Android may defer them, and Chess.com may cache archive data for up to a day.",
+                fontSize = 12.sp,
+                color = Color(0xFFB4BAC6),
+                lineHeight = 17.sp
+            )
+            usernameFields.forEachIndexed { index, username ->
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { updatedUsername ->
+                        usernameFields = usernameFields.toMutableList().also { it[index] = updatedUsername }
+                    },
+                    label = {
+                        Text(if (index == 0) "Chess.com username 1 (required)" else "Chess.com username ${index + 1} (optional)")
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Button(
+                onClick = { onEnableChessComSync(usernameFields, scanFrequency) },
+                enabled = usernameFields.first().isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save & Enable")
+            }
+            if (chessComSyncEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = onCheckChessComNow, modifier = Modifier.weight(1f)) {
+                        Text("Check now")
+                    }
+                    OutlinedButton(onClick = onDisableChessComSync, modifier = Modifier.weight(1f)) {
+                        Text("Turn off")
+                    }
+                }
+            }
+            val configuredUsernames = chessComUsernames.filter(String::isNotBlank)
+            Text(
+                if (chessComSyncEnabled) {
+                    "Monitoring ${configuredUsernames.joinToString { "@$it" }}"
+                } else {
+                    "Automatic checks are off."
+                },
+                fontSize = 13.sp,
+                color = if (chessComSyncEnabled) Accent else Color(0xFFB4BAC6)
+            )
+            if (!chessComSyncMessage.isNullOrBlank()) {
+                Text(chessComSyncMessage, fontSize = 13.sp, color = Color(0xFFB4BAC6))
+            }
+            Text(
+                "Saved games (${chessComSavedGames.size})",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (chessComSavedGames.isEmpty()) {
+                Text("No saved games yet.", fontSize = 13.sp, color = Color(0xFFB4BAC6))
+            } else {
+                chessComSavedGames.groupBy { it.username }.forEach { (username, games) ->
+                    Text(
+                        if (username == "Unknown username") username else "@$username",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Accent
+                    )
+                    games.forEach { game ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpenGame(game.gameId) },
+                            colors = CardDefaults.cardColors(containerColor = SurfaceElevated)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text(
+                                    if (game.black.isBlank()) game.white else "${game.white} vs ${game.black}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                                        .format(Date(game.completedAtMillis)),
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFB4BAC6)
+                                )
+                                Text("Tap to open and analyze", fontSize = 11.sp, color = Accent)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

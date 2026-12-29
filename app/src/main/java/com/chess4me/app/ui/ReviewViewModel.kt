@@ -23,14 +23,17 @@ import com.chess4me.app.data.PgnLoader
 import com.chess4me.app.data.ReviewEngine
 import com.chess4me.app.data.ReviewResultStore
 import com.chess4me.app.data.ReviewSummary
+import com.chess4me.app.data.SavedChessComGame
 import com.chess4me.app.data.StockfishEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -64,7 +67,8 @@ data class UiState(
     val chessComUsernames: List<String> = listOf("", "", ""),
     val chessComSyncEnabled: Boolean = false,
     val chessComScanFrequency: ChessComScanFrequency = ChessComScanFrequency.DAILY,
-    val chessComSyncMessage: String? = null
+    val chessComSyncMessage: String? = null,
+    val chessComSavedGames: List<SavedChessComGame> = emptyList()
 )
 
 class ReviewViewModel(private val context: Context) : ViewModel() {
@@ -83,6 +87,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     private var activeReviewWorkInfo: LiveData<WorkInfo?>? = null
     private var activeReviewPgnFile: File? = null
     private var currentPgn: String? = null
+    private var savedGamesJob: Job? = null
 
     private val chessComPreferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -126,6 +131,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
                 chessComSyncMessage = chessComPreferences.getString(ChessComSyncPrefs.KEY_STATUS, null)
             )
         }
+        refreshChessComSavedGames()
     }
 
     fun loadPgn(text: String): Boolean {
@@ -143,6 +149,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
                 boardStyle = _ui.value.boardStyle,
                 pieceStyle = _ui.value.pieceStyle,
                 showMoveArrows = _ui.value.showMoveArrows,
+                chessComSavedGames = _ui.value.chessComSavedGames,
                 showPgnDialog = false
             )
             analyzeCurrent()
@@ -155,18 +162,25 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
         return false
     }
 
-    fun loadChessComGame(gameId: String) {
+    fun loadChessComGame(gameId: String): Boolean {
         val gameFile = ChessComPendingGames.file(appContext, gameId)
         val pgn = try {
             gameFile.readText()
         } catch (error: IOException) {
             _ui.update { it.copy(error = "Could not open the Chess.com game: ${error.message}") }
-            return
+            return false
         }
-        if (loadPgn(pgn)) {
-            gameFile.delete()
-            ChessComPendingGames.cancelNotification(appContext, gameId)
+        if (!loadPgn(pgn)) return false
+        try {
+            ChessComPendingGames.delete(appContext, gameId)
+        } catch (error: IOException) {
+            _ui.update {
+                it.copy(error = "The game loaded, but its saved copy could not be removed: ${error.message}")
+            }
         }
+        ChessComPendingGames.cancelNotification(appContext, gameId)
+        refreshChessComSettings()
+        return true
     }
 
     fun enableChessComSync(usernames: List<String>, frequency: ChessComScanFrequency) {
@@ -221,6 +235,26 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
                 chessComScanFrequency = ChessComSyncPrefs.scanFrequency(appContext),
                 chessComSyncMessage = chessComPreferences.getString(ChessComSyncPrefs.KEY_STATUS, null)
             )
+        }
+        refreshChessComSavedGames()
+    }
+
+    fun refreshChessComSavedGames() {
+        savedGamesJob?.cancel()
+        savedGamesJob = viewModelScope.launch {
+            try {
+                val games = withContext(Dispatchers.IO) {
+                    ChessComPendingGames.list(appContext)
+                }
+                _ui.update { it.copy(chessComSavedGames = games) }
+            } catch (error: IOException) {
+                _ui.update {
+                    it.copy(
+                        chessComSavedGames = emptyList(),
+                        chessComSyncMessage = "Could not list saved Chess.com games: ${error.message}"
+                    )
+                }
+            }
         }
     }
 

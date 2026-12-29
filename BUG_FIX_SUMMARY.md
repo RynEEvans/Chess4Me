@@ -51,3 +51,15 @@ This ensures:
 ## Impact
 - **Before**: Shows 0.0% accuracy for all games
 - **After**: Shows accurate accuracy percentages based on actual centipawn losses from valid analysis
+
+## Mate-Score Follow-up
+Mate scores are also handled separately from ordinary centipawn losses:
+- Checkmate moves from a winning position do not count as 1000 cp losses.
+- Falling behind in a forced mate is capped at 1000 cp loss.
+- A mate-distance improvement or the checkmating move receives no artificial loss.
+
+## Accuracy Curve Follow-up
+The previous Chess.com-style exponential curve could clamp routine 250–436 cp average
+losses to exactly 0.0%. Accuracy now uses a non-cliff exponential curve,
+`100 * exp(-averageLossCp / 250)`, so poor but evaluated games remain nonzero while
+lossless games remain near 100%. Games with no valid evaluated moves report 0.0%.

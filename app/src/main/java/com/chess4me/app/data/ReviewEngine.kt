@@ -39,8 +39,7 @@ object ReviewEngine {
             if (beforeAnalysis?.scoreCp == null && beforeAnalysis?.mateIn == null) continue
             if (afterAnalysis?.scoreCp == null && afterAnalysis?.mateIn == null) continue
 
-            val rawLoss = (before.cp - after.cp) * sign
-            val lossCp = rawLoss.coerceIn(0, MATE_CAP)
+            val lossCp = mateAwareLoss(before, after, sign)
 
             val bestSan = bestUci?.let { bestMoveSan(game, ply - 1, it, pos.sideToMove) }
             val quality = classify(
@@ -80,6 +79,32 @@ object ReviewEngine {
         )
     }
 
+    private fun mateAwareLoss(before: WhiteEval, after: WhiteEval, sign: Int): Int {
+        val beforeMate = before.mateIn
+        val afterMate = after.mateIn
+
+        if (afterMate != null) {
+            if (afterMate == 0) {
+                return if (before.cp * sign > 0) 0 else MATE_CAP
+            }
+            val afterForPlayer = afterMate * sign
+            if (afterForPlayer > 0) {
+                val beforeForPlayer = beforeMate?.times(sign) ?: 0
+                if (beforeForPlayer > 0) {
+                    val distanceLoss = kotlin.math.abs(afterMate) - kotlin.math.abs(beforeMate ?: afterMate)
+                    return distanceLoss.coerceAtLeast(0).coerceAtMost(MATE_CAP)
+                }
+                return 0
+            }
+            if (afterForPlayer <= 0) return MATE_CAP
+        }
+
+        if (beforeMate != null && beforeMate * sign > 0) return MATE_CAP
+
+        val rawLoss = (before.cp - after.cp) * sign
+        return rawLoss.coerceIn(0, MATE_CAP)
+    }
+
     private fun classify(
         ply: Int,
         lossCp: Int,
@@ -92,6 +117,7 @@ object ReviewEngine {
         // Allowed a mate when previously winning, or walking into a forced mate
         val hadWinningMate = before.mateIn != null && before.mateIn * sign > 0
         val lostToMate = after.mateIn != null && after.mateIn * sign < 0
+        if (after.mateIn == 0 && hadWinningMate) return MoveQuality.BEST
         if (lostToMate && before.mateIn == null) return MoveQuality.BLUNDER
         if (hadWinningMate && (after.mateIn == null || after.mateIn * sign <= 0)) return MoveQuality.BLUNDER
         if (hadWinningMate && bestUci == playedUci) return MoveQuality.BEST
@@ -109,11 +135,11 @@ object ReviewEngine {
         }
     }
 
-    /** Chess.com-style accuracy curve derived from average centipawn loss. */
+    /** Accuracy curve derived from average centipawn loss. */
     private fun accuracy(losses: List<Int>): Double {
-        if (losses.isEmpty()) return 100.0
+        if (losses.isEmpty()) return 0.0
         val avg = losses.sum().toDouble() / losses.size
-        val value = 103.1668 * exp(-0.04354 * avg) - 3.1668
+        val value = 100.0 * exp(-avg / 250.0)
         return value.coerceIn(0.0, 100.0)
     }
 
