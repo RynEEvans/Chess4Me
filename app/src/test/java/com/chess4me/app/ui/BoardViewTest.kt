@@ -1,11 +1,23 @@
 package com.chess4me.app.ui
 
+import com.chess4me.app.data.PgnLoader
+import com.chess4me.app.data.uciToSquare
 import com.github.bhlangonijr.chesslib.Square
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import com.chess4me.app.data.PgnLoader
 
 class BoardViewTest {
+    @Test
+    fun bestMoveEndpointsConvertToBoardSquares() {
+        val from = uciToSquare("e2e4", 0)
+        val to = uciToSquare("e2e4", 1)
+
+        assertEquals(Square.E2, from)
+        assertEquals(Square.E4, to)
+        assertEquals(4 to 6, from?.let { displayCoords(it, flipped = false) })
+        assertEquals(4 to 4, to?.let { displayCoords(it, flipped = false) })
+    }
+
     @Test
     fun displayCoordsConvertsUppercaseSquaresForBothOrientations() {
         assertEquals(4 to 4, displayCoords(Square.E4, flipped = false))

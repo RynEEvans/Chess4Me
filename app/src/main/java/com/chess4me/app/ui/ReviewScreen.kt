@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,20 +68,29 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.chess4me.app.R
 import com.chess4me.app.data.MoveQuality
+import com.chess4me.app.data.MoveIdeas
+import com.chess4me.app.data.MoveIdeasResult
 import com.chess4me.app.data.ChessComScanFrequency
 import com.chess4me.app.data.PgnLoader
 import com.chess4me.app.data.ReviewEngine
@@ -89,6 +99,9 @@ import com.chess4me.app.ui.theme.Accent
 import com.chess4me.app.ui.theme.Surface
 import com.chess4me.app.ui.theme.SurfaceElevated
 import com.github.bhlangonijr.chesslib.Side
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.ceil
@@ -376,7 +389,7 @@ private fun WelcomeScreen(onImport: () -> Unit, onSample: (PgnLoader.SampleGame)
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            "Step through moves, analyze any position, and get accuracy, best moves, and mistake classifications from the bundled Stockfish 19 UCI engine. Works fully offline.",
+            "Step through moves, analyze any position, and get accuracy, best moves, and mistake classifications from the bundled Stockfish 19 UCI engine. The Ideas tab describes features of the suggested move. Works fully offline.",
             fontSize = 12.sp,
             color = Color(0xFF8E96A5),
             textAlign = TextAlign.Center
@@ -536,15 +549,24 @@ private fun SidePanel(
                 Tab(
                     selected = ui.tab == tab,
                     onClick = { viewModel.setTab(tab) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(
+                            Color.White.copy(alpha = if (ui.tab == tab) 0.16f else 0.07f),
+                            RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+                        ),
+                    selectedContentColor = Color.White,
+                    unselectedContentColor = Color(0xFFB4BAC6),
                     text = {
                         Text(
                             when (tab) {
                                 ReviewTab.MOVES -> "Moves"
+                                ReviewTab.IDEAS -> "Ideas"
                                 ReviewTab.REVIEW -> "Review"
                                 ReviewTab.GRAPH -> "Graph"
                             },
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            fontWeight = if (ui.tab == tab) FontWeight.Bold else FontWeight.Normal
                         )
                     }
                 )
@@ -558,8 +580,66 @@ private fun SidePanel(
         ) {
             when (ui.tab) {
                 ReviewTab.MOVES -> MoveListTab(game, ui, viewModel::setPly)
+                ReviewTab.IDEAS -> MoveIdeasTab(game, ui)
                 ReviewTab.REVIEW ->                 ReviewTabContent(ui, viewModel, onStartReview)
                 ReviewTab.GRAPH -> GraphTabContent(ui, viewModel::setPly)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveIdeasTab(game: com.chess4me.app.data.LoadedGame, ui: UiState) {
+    val analysis = ui.liveAnalysis ?: ui.analyses.getOrNull(ui.ply)
+    val move = analysis?.bestMoveUci
+    val details = remember(game, ui.ply, move) {
+        mutableStateOf<Pair<MoveIdeasResult, String?>?>(null)
+    }
+    LaunchedEffect(game, ui.ply, move) {
+        if (move != null) {
+            details.value = withContext(Dispatchers.Default) {
+                MoveIdeas.describe(game, ui.ply, move) to
+                    ReviewEngine.bestMoveSan(game, ui.ply, move, game.positions[ui.ply].sideToMove)
+            }
+        }
+    }
+    val ideas = details.value?.first
+    val san = details.value?.second
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)
+    ) {
+        Text("Suggested move ideas", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "These are board features detected by the app, not Stockfish's reasoning. Attacks and protection may not be playable, for example when a piece is pinned.",
+            color = Color(0xFFB4BAC6), fontSize = 11.sp, lineHeight = 16.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        when (ideas) {
+            null -> Text(
+                if (move != null) "Examining the suggested move."
+                else if (ui.isAnalyzing || ui.isReviewing) "Waiting for analysis of this position."
+                else "No suggested move is available for this position.",
+                color = Color(0xFFB4BAC6), fontSize = 12.sp
+            )
+            MoveIdeasResult.Unavailable -> Text(
+                "Could not examine the suggested move for this position.",
+                color = Color(0xFFB4BAC6), fontSize = 12.sp
+            )
+            is MoveIdeasResult.Available -> {
+                Text("Stockfish suggests ${san ?: move}", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                if (ideas.observations.isEmpty()) {
+                    Text(
+                        "No supported move features were detected. The move may have a subtler idea.",
+                        color = Color(0xFFB4BAC6), fontSize = 12.sp
+                    )
+                } else {
+                    ideas.observations.forEach {
+                        Text("• $it", color = Color(0xFFD7DBE3), fontSize = 12.sp, lineHeight = 18.sp)
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
             }
         }
     }
@@ -662,6 +742,12 @@ private fun ReviewTabContent(ui: UiState, viewModel: ReviewViewModel, onStartRev
                 fontSize = 13.sp,
                 color = Color.White
             )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                PawnLoadingAnimation()
+            }
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(
                 progress = { ui.reviewProgress },
@@ -722,6 +808,7 @@ private fun ReviewTabContent(ui: UiState, viewModel: ReviewViewModel, onStartRev
                 Text("$count", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
+
         val bestCount = (summary.counts[MoveQuality.BEST] ?: 0) + (summary.counts[MoveQuality.EXCELLENT] ?: 0)
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             Text("Best / Excellent", color = Color(0xFF9CCC65), fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -764,6 +851,32 @@ private fun ReviewTabContent(ui: UiState, viewModel: ReviewViewModel, onStartRev
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PawnLoadingAnimation() {
+    val frameSize = 192
+    val frameCount = 57
+    val columns = 8
+    val spriteSheet = ImageBitmap.imageResource(id = R.drawable.pawn_load_sprite)
+    var frame by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(33L)
+            frame = (frame + 1) % frameCount
+        }
+    }
+
+    Canvas(Modifier.size(128.dp)) {
+        drawImage(
+            image = spriteSheet,
+            srcOffset = IntOffset((frame % columns) * frameSize, (frame / columns) * frameSize),
+            srcSize = IntSize(frameSize, frameSize),
+            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            filterQuality = FilterQuality.Medium
+        )
     }
 }
 

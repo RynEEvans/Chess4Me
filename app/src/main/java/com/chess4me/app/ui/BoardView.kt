@@ -93,17 +93,6 @@ enum class PieceStyle(
             R.drawable.piece_black_b, R.drawable.piece_black_n, R.drawable.piece_black_p
         )
     ),
-    PIXEL(
-        "Pixel",
-        intArrayOf(
-            R.drawable.piece_pixel_white_k, R.drawable.piece_pixel_white_q, R.drawable.piece_pixel_white_r,
-            R.drawable.piece_pixel_white_b, R.drawable.piece_pixel_white_n, R.drawable.piece_pixel_white_p
-        ),
-        intArrayOf(
-            R.drawable.piece_pixel_black_k, R.drawable.piece_pixel_black_q, R.drawable.piece_pixel_black_r,
-            R.drawable.piece_pixel_black_b, R.drawable.piece_pixel_black_n, R.drawable.piece_pixel_black_p
-        )
-    ),
     MARBLE(
         "Marble",
         intArrayOf(
@@ -192,7 +181,10 @@ fun BoardPanel(
     modifier: Modifier = Modifier
 ) {
     val barWidth = 20.dp
-    BoxWithConstraints(modifier = modifier) {
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
         val availableWidth = maxWidth - barWidth - 6.dp
         val availableHeight = maxHeight
         val isLandscape = availableWidth > availableHeight * 1.1f

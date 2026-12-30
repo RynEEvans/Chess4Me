@@ -119,7 +119,7 @@ data class ReviewSummary(
 )
 
 fun uciToSquare(uci: String, index: Int): Square? {
-    if (uci.length < 4 + index * 2) return null
+    if (uci.length < 4 || index !in 0..1) return null
     return try {
         Square.fromValue(uci.substring(index * 2, index * 2 + 2).uppercase())
     } catch (_: Exception) {

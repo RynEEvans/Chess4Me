@@ -39,7 +39,7 @@ import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 
-enum class ReviewTab { MOVES, REVIEW, GRAPH }
+enum class ReviewTab { MOVES, IDEAS, REVIEW, GRAPH }
 
 data class UiState(
     val game: LoadedGame? = null,
