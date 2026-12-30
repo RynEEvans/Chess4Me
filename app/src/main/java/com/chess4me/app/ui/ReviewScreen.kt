@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.Flip
@@ -342,6 +343,7 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                         showChessComImport = false
                     }
                 },
+                onDeleteGame = viewModel::deleteChessComGame,
                 onBack = { showChessComImport = false }
             )
         }
@@ -900,7 +902,7 @@ private fun PawnLoadingAnimation() {
 
     LaunchedEffect(Unit) {
         while (true) {
-            delay(33L)
+            delay(30L)
             frame = (frame + 1) % frameCount
         }
     }
@@ -911,7 +913,7 @@ private fun PawnLoadingAnimation() {
             srcOffset = IntOffset((frame % columns) * frameSize, (frame / columns) * frameSize),
             srcSize = IntSize(frameSize, frameSize),
             dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-            filterQuality = FilterQuality.Medium
+            filterQuality = FilterQuality.High
         )
     }
 }
@@ -1137,6 +1139,7 @@ private fun ChessComImportScreen(
     onDisableChessComSync: () -> Unit,
     onCheckChessComNow: () -> Unit,
     onOpenGame: (String) -> Unit,
+    onDeleteGame: (String) -> Unit,
     onBack: () -> Unit
 ) {
     var usernameFields by remember(chessComUsernames) {
@@ -1144,6 +1147,25 @@ private fun ChessComImportScreen(
         mutableStateOf(initialUsernames + List(3 - initialUsernames.size) { "" })
     }
     var scanFrequency by remember(chessComScanFrequency) { mutableStateOf(chessComScanFrequency) }
+    var gameToDelete by remember { mutableStateOf<SavedChessComGame?>(null) }
+    gameToDelete?.let { game ->
+        AlertDialog(
+            onDismissRequest = { gameToDelete = null },
+            title = { Text("Delete saved game?") },
+            text = {
+                Text(if (game.black.isBlank()) game.white else "${game.white} vs ${game.black}")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteGame(game.gameId)
+                    gameToDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { gameToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
     Column(
         modifier = Modifier.fillMaxSize().background(Surface)
     ) {
@@ -1166,7 +1188,7 @@ private fun ChessComImportScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Monitors up to three public Chess.com usernames on your selected schedule. The first username is required; no password is used. The first check alerts only for the newest existing game per username. Later completed games trigger notifications. Saved PGNs expire after 3 days, with at most 30 kept (oldest first). Tap a notification to load its PGN, then choose Analyze Game.",
+                "Monitors up to three public Chess.com usernames on your selected schedule. The first username is required; no password is used. The first check alerts only for the newest existing game per username. Later completed games trigger notifications. Saved games are kept for up to 3 days, with at most 30 kept (oldest removed first). You can also delete a game using the trash button. Tap a notification to load its PGN, then choose Analyze Game.",
                 fontSize = 13.sp,
                 color = Color(0xFFB4BAC6),
                 lineHeight = 19.sp
@@ -1250,22 +1272,35 @@ private fun ChessComImportScreen(
                     )
                     games.forEach { game ->
                         Card(
-                            modifier = Modifier.fillMaxWidth().clickable { onOpenGame(game.gameId) },
+                            modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = SurfaceElevated)
                         ) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                Text(
-                                    if (game.black.isBlank()) game.white else "${game.white} vs ${game.black}",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                                        .format(Date(game.completedAtMillis)),
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFB4BAC6)
-                                )
-                                Text("Tap to open and analyze", fontSize = 11.sp, color = Accent)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(
+                                    Modifier.weight(1f)
+                                        .clickable { onOpenGame(game.gameId) }
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        if (game.black.isBlank()) game.white else "${game.white} vs ${game.black}",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                                            .format(Date(game.completedAtMillis)),
+                                        fontSize = 12.sp,
+                                        color = Color(0xFFB4BAC6)
+                                    )
+                                    Text("Tap to open and analyze", fontSize = 11.sp, color = Accent)
+                                }
+                                IconButton(onClick = { gameToDelete = game }) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "Delete saved game ${game.white} vs ${game.black}",
+                                        tint = Color(0xFFB4BAC6)
+                                    )
+                                }
                             }
                         }
                     }

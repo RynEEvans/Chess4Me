@@ -163,24 +163,33 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     }
 
     fun loadChessComGame(gameId: String): Boolean {
-        val gameFile = ChessComPendingGames.file(appContext, gameId)
         val pgn = try {
-            gameFile.readText()
+            ChessComPendingGames.read(appContext, gameId)
         } catch (error: IOException) {
             _ui.update { it.copy(error = "Could not open the Chess.com game: ${error.message}") }
             return false
         }
         if (!loadPgn(pgn)) return false
-        try {
-            ChessComPendingGames.delete(appContext, gameId)
-        } catch (error: IOException) {
-            _ui.update {
-                it.copy(error = "The game loaded, but its saved copy could not be removed: ${error.message}")
-            }
-        }
         ChessComPendingGames.cancelNotification(appContext, gameId)
         refreshChessComSettings()
         return true
+    }
+
+    fun deleteChessComGame(gameId: String) {
+        savedGamesJob?.cancel()
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ChessComPendingGames.delete(appContext, gameId)
+                }
+                ChessComPendingGames.cancelNotification(appContext, gameId)
+            } catch (error: IOException) {
+                _ui.update {
+                    it.copy(error = "Could not delete the saved Chess.com game: ${error.message}")
+                }
+            }
+            refreshChessComSavedGames()
+        }
     }
 
     fun enableChessComSync(usernames: List<String>, frequency: ChessComScanFrequency) {

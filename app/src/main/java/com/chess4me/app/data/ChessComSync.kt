@@ -342,7 +342,9 @@ class ChessComSyncWorker(
             throw NotificationPermissionException()
         }
 
-        readyGames.forEach { game ->
+        val cleanup = ChessComPendingGames.prune(applicationContext)
+        val retainedGames = readyGames.filter { ChessComPendingGames.file(applicationContext, gameId(it.url)).exists() }
+        retainedGames.forEach { game ->
             ChessComPendingGames.save(
                 applicationContext,
                 gameId(game.url),
@@ -353,9 +355,7 @@ class ChessComSyncWorker(
                 game.black
             )
         }
-        val cleanup = ChessComPendingGames.prune(applicationContext)
-        val retainedGames = readyGames.filter { pendingGameFile(gameId(it.url)).exists() }
-        retainedGames.forEach { game ->
+        readyGames.forEach { game ->
             ChessComNotifier.post(applicationContext, game, gameId(game.url))
         }
 
@@ -387,9 +387,6 @@ class ChessComSyncWorker(
         preferences.edit().putString(ChessComSyncPrefs.KEY_STATUS, message).apply()
         return if (retry) Result.retry() else Result.success()
     }
-
-    private fun pendingGameFile(gameId: String) =
-        ChessComPendingGames.file(applicationContext, gameId)
 
     private fun archiveMonth(url: String): Int {
         val match = ARCHIVE_PATTERN.find(url)
@@ -524,8 +521,12 @@ object ChessComPendingGames {
     fun file(context: Context, gameId: String) =
         File(context.applicationContext.filesDir, "chess_com_games/$gameId.pgn")
 
-    private fun metadataFile(context: Context, gameId: String) =
-        File(file(context, gameId).parentFile, "$gameId.json")
+    private fun metadataFile(gameFile: File) =
+        File(gameFile.parentFile, "${gameFile.nameWithoutExtension}.json")
+
+    fun read(context: Context, gameId: String): String = readFile(file(context, gameId))
+
+    internal fun readFile(gameFile: File): String = gameFile.readText()
 
     fun save(
         context: Context,
@@ -537,7 +538,7 @@ object ChessComPendingGames {
         black: String
     ) {
         val gameFile = file(context, gameId)
-        val metadata = metadataFile(context, gameId)
+        val metadata = metadataFile(gameFile)
         gameFile.parentFile?.mkdirs()
         gameFile.writeText(pgn)
         if (!gameFile.setLastModified(endTime * 1000L)) {
@@ -560,13 +561,9 @@ object ChessComPendingGames {
 
     fun list(context: Context): List<SavedChessComGame> {
         val directory = File(context.applicationContext.filesDir, "chess_com_games")
-        if (!directory.exists()) return emptyList()
-        val files = directory.listFiles()
-            ?: throw IOException("Could not list saved Chess.com games.")
-        return files.asSequence()
-            .filter { it.isFile && it.extension == "pgn" }
+        return savedGameFiles(directory).asSequence()
             .map { gameFile ->
-                val metadata = metadataFile(context, gameFile.nameWithoutExtension)
+                val metadata = metadataFile(gameFile)
                 if (metadata.exists()) {
                     try {
                         val values = JSONObject(metadata.readText())
@@ -595,28 +592,31 @@ object ChessComPendingGames {
     }
 
     fun delete(context: Context, gameId: String) {
-        val gameFile = file(context, gameId)
-        if (!gameFile.delete() && gameFile.exists()) {
-            throw IOException("Could not delete the saved Chess.com game.")
-        }
-        val metadata = metadataFile(context, gameId)
+        deleteFiles(file(context, gameId))
+    }
+
+    internal fun savedGameFiles(directory: File): List<File> {
+        if (!directory.exists()) return emptyList()
+        val files = directory.listFiles()
+            ?: throw IOException("Could not list saved Chess.com games.")
+        return files.filter { it.isFile && it.extension == "pgn" }
+    }
+
+    internal fun deleteFiles(gameFile: File) {
+        val metadata = metadataFile(gameFile)
         if (!metadata.delete() && metadata.exists()) {
             throw IOException("Could not delete the saved Chess.com game details.")
+        }
+        if (!gameFile.delete() && gameFile.exists()) {
+            throw IOException("Could not delete the saved Chess.com game.")
         }
     }
 
     internal fun prune(context: Context): PendingGameCleanupResult {
         val directory = File(context.applicationContext.filesDir, "chess_com_games")
-        val files = directory.listFiles()?.toList().orEmpty()
-        val toDelete = selectFilesToDelete(files, System.currentTimeMillis())
+        val toDelete = selectFilesToDelete(savedGameFiles(directory), System.currentTimeMillis())
         (toDelete.expired + toDelete.overLimit).forEach { gameFile ->
-            if (!gameFile.delete() && gameFile.exists()) {
-                throw IOException("Could not delete ${gameFile.name}.")
-            }
-            val metadata = metadataFile(context, gameFile.nameWithoutExtension)
-            if (!metadata.delete() && metadata.exists()) {
-                throw IOException("Could not delete saved game details for ${gameFile.name}.")
-            }
+            deleteFiles(gameFile)
             cancelNotification(context, gameFile.nameWithoutExtension)
         }
         return PendingGameCleanupResult(toDelete.expired.size, toDelete.overLimit.size)

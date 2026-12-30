@@ -1,54 +1,113 @@
 package com.chess4me.app.data
 
 import java.io.File
-import java.nio.file.Files
+import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ChessComRetentionTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     @Test
-    fun selectsGamesOlderThanThreeDaysForDeletion() {
-        val directory = Files.createTempDirectory("chess-retention-age").toFile()
-        val now = System.currentTimeMillis()
-        val expired = gameFile(directory, "expired.pgn", now - ChessComPendingGames.MAX_AGE_MILLIS - 1)
-        val recent = gameFile(directory, "recent.pgn", now - ChessComPendingGames.MAX_AGE_MILLIS + 1)
+    fun readingGameDoesNotDeleteIt() {
+        val directory = temporaryFolder.newFolder()
+        val game = File(directory, "game.pgn").apply { writeText("Game") }
 
-        try {
-            val result = ChessComPendingGames.selectFilesToDelete(listOf(expired, recent), now)
-
-            assertEquals(listOf(expired), result.expired)
-            assertTrue(result.overLimit.isEmpty())
-        } finally {
-            expired.delete()
-            recent.delete()
-            directory.delete()
-        }
+        assertEquals("Game", ChessComPendingGames.readFile(game))
+        assertEquals("Game", ChessComPendingGames.readFile(game))
+        assertEquals(listOf(game), ChessComPendingGames.savedGameFiles(directory))
+        assertTrue(game.exists())
     }
 
     @Test
-    fun removesOldestGamesWhenSavedCountExceedsThirty() {
-        val directory = Files.createTempDirectory("chess-retention-count").toFile()
+    fun selectsOnlyGamesOlderThanThreeDays() {
+        val directory = temporaryFolder.newFolder()
         val now = System.currentTimeMillis()
-        val files = (0..ChessComPendingGames.MAX_GAMES).map { index ->
-            gameFile(directory, "$index.pgn", now - (ChessComPendingGames.MAX_GAMES - index) * 1000L)
+        val expired = File(directory, "expired.pgn").apply {
+            writeText("Game")
+            assertTrue(setLastModified(now - ChessComPendingGames.MAX_AGE_MILLIS - 1000))
+        }
+        val recent = File(directory, "recent.pgn").apply {
+            writeText("Game")
+            assertTrue(setLastModified(now - ChessComPendingGames.MAX_AGE_MILLIS + 1000))
+        }
+
+        val result = ChessComPendingGames.selectFilesToDelete(listOf(expired, recent), now)
+
+        assertEquals(listOf(expired), result.expired)
+        assertTrue(result.overLimit.isEmpty())
+    }
+
+    @Test
+    fun selectsOldestGamesOverThirtyAfterRemovingExpired() {
+        val directory = temporaryFolder.newFolder()
+        val now = System.currentTimeMillis()
+        val expired = File(directory, "expired.pgn").apply {
+            writeText("Game")
+            assertTrue(setLastModified(now - ChessComPendingGames.MAX_AGE_MILLIS - 1000))
+        }
+        val games = (0..ChessComPendingGames.MAX_GAMES).map { index ->
+            File(directory, "$index.pgn").apply {
+                writeText("Game $index")
+                assertTrue(setLastModified(now - (ChessComPendingGames.MAX_GAMES - index) * 1000L))
+            }
+        }
+
+        val result = ChessComPendingGames.selectFilesToDelete(games + expired, now)
+
+        assertEquals(listOf(expired), result.expired)
+        assertEquals(listOf(games.first()), result.overLimit)
+    }
+
+    @Test
+    fun deletingGameRemovesOnlyItsPgnAndMetadata() {
+        val directory = temporaryFolder.newFolder()
+        val game = File(directory, "one.pgn").apply { writeText("Game one") }
+        val metadata = File(directory, "one.json").apply { writeText("{}") }
+        val otherGame = File(directory, "two.pgn").apply { writeText("Game two") }
+        val otherMetadata = File(directory, "two.json").apply { writeText("{}") }
+
+        ChessComPendingGames.deleteFiles(game)
+
+        assertFalse(game.exists())
+        assertFalse(metadata.exists())
+        assertTrue(otherGame.exists())
+        assertTrue(otherMetadata.exists())
+        assertEquals(listOf(otherGame), ChessComPendingGames.savedGameFiles(directory))
+    }
+
+    @Test(expected = IOException::class)
+    fun deletingGameReportsFileDeletionFailure() {
+        val directory = temporaryFolder.newFolder()
+        val game = File(directory, "game.pgn").apply {
+            assertTrue(mkdir())
+            File(this, "child").writeText("blocks deletion")
+        }
+
+        ChessComPendingGames.deleteFiles(game)
+    }
+
+    @Test
+    fun metadataDeletionFailureLeavesGameAvailableToRetry() {
+        val directory = temporaryFolder.newFolder()
+        val game = File(directory, "game.pgn").apply { writeText("Game") }
+        File(directory, "game.json").apply {
+            assertTrue(mkdir())
+            File(this, "child").writeText("blocks deletion")
         }
 
         try {
-            val result = ChessComPendingGames.selectFilesToDelete(files, now)
-
-            assertTrue(result.expired.isEmpty())
-            assertEquals(listOf(files.first()), result.overLimit)
-        } finally {
-            files.forEach(File::delete)
-            directory.delete()
+            ChessComPendingGames.deleteFiles(game)
+            fail("Expected metadata deletion to fail")
+        } catch (_: IOException) {
+            assertTrue(game.exists())
+            assertEquals("Game", ChessComPendingGames.readFile(game))
         }
     }
-
-    private fun gameFile(directory: File, name: String, lastModified: Long): File =
-        File(directory, name).apply {
-            writeText("PGN")
-            assertTrue(setLastModified(lastModified))
-        }
 }
