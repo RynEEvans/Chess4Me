@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -855,6 +856,41 @@ private fun ReviewTabContent(ui: UiState, viewModel: ReviewViewModel, onStartRev
 }
 
 @Composable
+private fun ArrowLegendDialog(onDismiss: () -> Unit) {
+    val meanings = listOf(
+        "Cyan" to "Best move (thickest arrow)",
+        "Green" to "Second choice",
+        "Orange" to "Third choice"
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Arrow colors") },
+        text = {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text("Arrow", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(96.dp))
+                    Text("Meaning", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                }
+                meanings.forEachIndexed { index, (name, meaning) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(Modifier.width(96.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(12.dp).background(MoveArrowColors[index], RoundedCornerShape(3.dp)))
+                            Spacer(Modifier.width(6.dp))
+                            Text(name, fontSize = 13.sp)
+                        }
+                        Text(meaning, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
 private fun PawnLoadingAnimation() {
     val frameSize = 192
     val frameCount = 57
@@ -995,6 +1031,10 @@ private fun SettingsDialog(
     onOpenChessComImport: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var showArrowLegend by remember { mutableStateOf(false) }
+    if (showArrowLegend) {
+        ArrowLegendDialog(onDismiss = { showArrowLegend = false })
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Display & Engine Settings") },
@@ -1031,7 +1071,15 @@ private fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Show best-move arrows", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("Show best-move arrows", fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false))
+                    IconButton(onClick = { showArrowLegend = true }) {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = "What the arrow colors mean",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
                     Switch(
                         checked = showMoveArrows,
                         onCheckedChange = onShowMoveArrows

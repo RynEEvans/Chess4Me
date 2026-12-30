@@ -1,5 +1,6 @@
 package com.chess4me.app.ui
 
+import androidx.compose.ui.geometry.Offset
 import com.chess4me.app.data.PgnLoader
 import com.chess4me.app.data.uciToSquare
 import com.github.bhlangonijr.chesslib.Square
@@ -24,6 +25,13 @@ class BoardViewTest {
         assertEquals(3 to 3, displayCoords(Square.E4, flipped = true))
         assertEquals(0 to 7, displayCoords(Square.A1, flipped = false))
         assertEquals(0 to 7, displayCoords(Square.H8, flipped = true))
+    }
+
+    @Test
+    fun arrowEndpointsUseColumnForXAndRowForY() {
+        assertEquals(Offset(65f, 75f), squareCenter(displayCoords(Square.G1, flipped = false), 10f))
+        assertEquals(Offset(55f, 55f), squareCenter(displayCoords(Square.F3, flipped = false), 10f))
+        assertEquals(Offset(15f, 5f), squareCenter(displayCoords(Square.G1, flipped = true), 10f))
     }
 
     @Test

@@ -167,6 +167,19 @@ internal fun displayCoords(square: Square, flipped: Boolean): Pair<Int, Int> {
     return col to row
 }
 
+/** Arrow colors in engine rank order: best, second, third. */
+internal val MoveArrowColors = listOf(
+    Color(0xD926C6DA),
+    Color(0xAA66BB6A),
+    Color(0xAAFFB74D)
+)
+
+/** Center of a square given as the (column, row) pair returned by [displayCoords]. */
+internal fun squareCenter(coords: Pair<Int, Int>, cell: Float): Offset {
+    val (col, row) = coords
+    return Offset((col + 0.5f) * cell, (row + 0.5f) * cell)
+}
+
 @Composable
 fun BoardPanel(
     position: GamePosition,
@@ -343,17 +356,12 @@ private fun ChessBoard(
             if (arrowMoves.isNotEmpty()) {
                 androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
                     val cell = size.width / 8f
-                    val colors = listOf(
-                        Color(0xD926C6DA),
-                        Color(0xAA66BB6A),
-                        Color(0xAAFFB74D)
-                    )
                     arrowMoves.forEachIndexed { index, uci ->
                         val from = uciToSquare(uci, 0)?.let { displayCoords(it, flipped) } ?: return@forEachIndexed
                         val to = uciToSquare(uci, 1)?.let { displayCoords(it, flipped) } ?: return@forEachIndexed
-                        val start = Offset((from.second + 0.5f) * cell, (from.first + 0.5f) * cell)
-                        val end = Offset((to.second + 0.5f) * cell, (to.first + 0.5f) * cell)
-                        val color = colors[index]
+                        val start = squareCenter(from, cell)
+                        val end = squareCenter(to, cell)
+                        val color = MoveArrowColors[index]
                         drawLine(
                             color = color,
                             start = start,
