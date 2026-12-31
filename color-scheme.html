@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chess4Me Color Scheme</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      background: #16181d;
+      color: #eceef2;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1100px; margin: auto; padding: 48px 24px 72px; }
+    h1 { margin: 0 0 8px; font-size: clamp(2rem, 5vw, 3rem); }
+    h2 { margin: 42px 0 8px; font-size: 1.25rem; }
+    p { color: #b4bac6; line-height: 1.6; }
+    a { color: #64b5f6; }
+    .eyebrow { color: #64b5f6; font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 16px; }
+    .card { overflow: hidden; border: 1px solid #3c424d; border-radius: 12px; background: #20232a; }
+    .patch { height: 92px; background: var(--swatch); }
+    .info { padding: 12px 14px 14px; }
+    .name { font-weight: 650; }
+    .hex { margin-top: 5px; color: #b4bac6; font-family: ui-monospace, monospace; font-size: .85rem; }
+    .note { margin: 6px 0 0; font-size: .8rem; }
+    footer { margin-top: 48px; font-size: .85rem; }
+    @media print {
+      :root { color-scheme: light; background: white; color: black; }
+      .card { break-inside: avoid; background: white; }
+      .patch { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      p, .hex { color: #454545; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Chess4Me / design reference</div>
+  <h1>Color scheme</h1>
+  <p>Current app colors, including the blue interface accent, chessboard highlights, move classifications, and launcher icon.</p>
+
+  <section>
+    <h2>Interface</h2>
+    <p>The main dark theme and its text, accents, and error colors.</p>
+    <div class="grid">
+      <div class="card"><div class="patch" style="--swatch:#16181D"></div><div class="info"><div class="name">Background</div><div class="hex">#16181D</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#20232A"></div><div class="info"><div class="name">Surface</div><div class="hex">#20232A</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#2A2E37"></div><div class="info"><div class="name">Elevated surface</div><div class="hex">#2A2E37</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#64B5F6"></div><div class="info"><div class="name">Accent / primary</div><div class="hex">#64B5F6</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#263746"></div><div class="info"><div class="name">Soft accent / secondary</div><div class="hex">#263746</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#0A1C2A"></div><div class="info"><div class="name">Text on primary</div><div class="hex">#0A1C2A</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#ECEEF2"></div><div class="info"><div class="name">Main text</div><div class="hex">#ECEEF2</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#B4BAC6"></div><div class="info"><div class="name">Muted text</div><div class="hex">#B4BAC6</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#EF5350"></div><div class="info"><div class="name">Error</div><div class="hex">#EF5350</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#FFFFFF"></div><div class="info"><div class="name">Text on error</div><div class="hex">#FFFFFF</div></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Classic board &amp; highlights</h2>
+    <p>Highlight patches show the base colors; the app applies them with transparency over the board.</p>
+    <div class="grid">
+      <div class="card"><div class="patch" style="--swatch:#EBECD0"></div><div class="info"><div class="name">Light square</div><div class="hex">#EBECD0</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#779556"></div><div class="info"><div class="name">Dark square</div><div class="hex">#779556</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#F6F669"></div><div class="info"><div class="name">Last move</div><div class="hex">#F6F669</div><p class="note">72% opacity on board</p></div></div>
+      <div class="card"><div class="patch" style="--swatch:#66D9E8"></div><div class="info"><div class="name">Best move square</div><div class="hex">#66D9E8</div><p class="note">55% opacity on board</p></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Move classifications</h2>
+    <div class="grid">
+      <div class="card"><div class="patch" style="--swatch:#90A4AE"></div><div class="info"><div class="name">Book</div><div class="hex">#90A4AE</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#26C6DA"></div><div class="info"><div class="name">Brilliant</div><div class="hex">#26C6DA</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#66BB6A"></div><div class="info"><div class="name">Best</div><div class="hex">#66BB6A</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#9CCC65"></div><div class="info"><div class="name">Excellent</div><div class="hex">#9CCC65</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#C0CA33"></div><div class="info"><div class="name">Good</div><div class="hex">#C0CA33</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#FFCA28"></div><div class="info"><div class="name">Inaccuracy</div><div class="hex">#FFCA28</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#FF9800"></div><div class="info"><div class="name">Mistake</div><div class="hex">#FF9800</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#EF5350"></div><div class="info"><div class="name">Blunder</div><div class="hex">#EF5350</div></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Suggested-move arrows</h2>
+    <p>Patches show the opaque base colors. The app uses the alpha values shown below.</p>
+    <div class="grid">
+      <div class="card"><div class="patch" style="--swatch:#26C6DA"></div><div class="info"><div class="name">Best choice</div><div class="hex">#26C6DA / D9 alpha</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#66BB6A"></div><div class="info"><div class="name">Second choice</div><div class="hex">#66BB6A / AA alpha</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#FFB74D"></div><div class="info"><div class="name">Third choice</div><div class="hex">#FFB74D / AA alpha</div></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Launcher icon</h2>
+    <p>The king icon uses a light-blue top and a dark-blue bottom.</p>
+    <div class="grid">
+      <div class="card"><div class="patch" style="--swatch:#64B5F6"></div><div class="info"><div class="name">Icon background, top</div><div class="hex">#64B5F6</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#1565C0"></div><div class="info"><div class="name">Icon background, bottom</div><div class="hex">#1565C0</div></div></div>
+      <div class="card"><div class="patch" style="--swatch:#FFFFFF"></div><div class="info"><div class="name">King</div><div class="hex">#FFFFFF</div></div></div>
+    </div>
+  </section>
+
+  <footer>
+    <p>Sources: <a href="app/src/main/java/com/chess4me/app/ui/theme/Theme.kt">theme</a>,
+      <a href="app/src/main/java/com/chess4me/app/data/GameModels.kt">move classifications</a>,
+      <a href="app/src/main/java/com/chess4me/app/ui/BoardView.kt">board</a>, and
+      <a href="app/src/main/res/drawable/ic_launcher_background.xml">launcher icon</a>.
+      This is a snapshot; update the sheet if app colors change.</p>
+  </footer>
+</main>
+</body>
+</html>

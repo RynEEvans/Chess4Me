@@ -23,6 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chess4me.app.data.WhiteEval
+import com.chess4me.app.ui.theme.Accent
 
 @Composable
 fun EvalGraph(
@@ -92,14 +93,14 @@ fun EvalGraph(
 
             val markerX = if (n == 1) 0f else currentPly.coerceIn(0, n - 1) * w / (n - 1)
             drawLine(
-                color = Color(0xFF4CAF7D),
+                color = Accent,
                 start = Offset(markerX, 0f),
                 end = Offset(markerX, h),
                 strokeWidth = 2.dp.toPx()
             )
             val markerY = points[currentPly.coerceIn(0, n - 1)].y
             drawCircle(
-                color = Color(0xFF4CAF7D),
+                color = Accent,
                 radius = 4.dp.toPx(),
                 center = Offset(markerX, markerY)
             )

@@ -342,22 +342,23 @@ class ChessComSyncWorker(
             throw NotificationPermissionException()
         }
 
-        val cleanup = ChessComPendingGames.prune(applicationContext)
-        val retainedGames = readyGames.filter { ChessComPendingGames.file(applicationContext, gameId(it.url)).exists() }
-        retainedGames.forEach { game ->
-            ChessComPendingGames.save(
-                applicationContext,
-                gameId(game.url),
-                game.pgn,
-                game.endTime,
-                username,
-                game.white,
-                game.black
-            )
-        }
-        readyGames.forEach { game ->
-            ChessComNotifier.post(applicationContext, game, gameId(game.url))
-        }
+        val (retainedGames, cleanup) = saveAndNotifyRetainedGames(
+            games = readyGames,
+            save = { game ->
+                ChessComPendingGames.save(
+                    applicationContext,
+                    gameId(game.url),
+                    game.pgn,
+                    game.endTime,
+                    username,
+                    game.white,
+                    game.black
+                )
+            },
+            prune = { ChessComPendingGames.prune(applicationContext) },
+            isRetained = { game -> ChessComPendingGames.file(applicationContext, gameId(game.url)).isFile },
+            notify = { game -> ChessComNotifier.post(applicationContext, game, gameId(game.url)) }
+        )
 
         val newestObserved = supportedGames.maxByOrNull { it.endTime }
         if (newestObserved != null && (lastSeen == 0L || newGames.isNotEmpty())) {
@@ -513,6 +514,20 @@ internal data class PendingGameFilesToDelete(
     val expired: List<File>,
     val overLimit: List<File>
 )
+
+internal fun <T> saveAndNotifyRetainedGames(
+    games: List<T>,
+    save: (T) -> Unit,
+    prune: () -> PendingGameCleanupResult,
+    isRetained: (T) -> Boolean,
+    notify: (T) -> Unit
+): Pair<List<T>, PendingGameCleanupResult> {
+    games.forEach(save)
+    val cleanup = prune()
+    val retained = games.filter(isRetained)
+    retained.forEach(notify)
+    return retained to cleanup
+}
 
 object ChessComPendingGames {
     const val MAX_GAMES = 30

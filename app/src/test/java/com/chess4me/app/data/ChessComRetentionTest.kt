@@ -66,6 +66,59 @@ class ChessComRetentionTest {
     }
 
     @Test
+    fun savesNewGamesBeforePruningAndOnlyNotifiesRetainedGames() {
+        val directory = temporaryFolder.newFolder()
+        val now = System.currentTimeMillis()
+        val games = (0..ChessComPendingGames.MAX_GAMES).toList()
+        val notifications = mutableListOf<Int>()
+
+        val (retained, cleanup) = saveAndNotifyRetainedGames(
+            games = games,
+            save = { game ->
+                File(directory, "$game.pgn").apply {
+                    writeText("Game $game")
+                    assertTrue(setLastModified(now - (ChessComPendingGames.MAX_GAMES - game) * 1000L))
+                }
+            },
+            prune = {
+                val selection = ChessComPendingGames.selectFilesToDelete(
+                    ChessComPendingGames.savedGameFiles(directory),
+                    now
+                )
+                (selection.expired + selection.overLimit).forEach(ChessComPendingGames::deleteFiles)
+                PendingGameCleanupResult(selection.expired.size, selection.overLimit.size)
+            },
+            isRetained = { File(directory, "$it.pgn").isFile },
+            notify = { game ->
+                assertEquals("Game $game", ChessComPendingGames.readFile(File(directory, "$game.pgn")))
+                notifications.add(game)
+            }
+        )
+
+        assertEquals(games.drop(1), retained)
+        assertEquals(retained, notifications)
+        assertEquals(1, cleanup.overLimitCount)
+        assertEquals(ChessComPendingGames.MAX_GAMES, ChessComPendingGames.savedGameFiles(directory).size)
+    }
+
+    @Test
+    fun saveFailureDoesNotPostNotifications() {
+        val notifications = mutableListOf<Int>()
+        try {
+            saveAndNotifyRetainedGames(
+                games = listOf(1),
+                save = { throw IOException("Could not save game") },
+                prune = { PendingGameCleanupResult() },
+                isRetained = { true },
+                notify = { notifications.add(it) }
+            )
+            fail("Expected save to fail")
+        } catch (_: IOException) {
+            assertTrue(notifications.isEmpty())
+        }
+    }
+
+    @Test
     fun deletingGameRemovesOnlyItsPgnAndMetadata() {
         val directory = temporaryFolder.newFolder()
         val game = File(directory, "one.pgn").apply { writeText("Game one") }

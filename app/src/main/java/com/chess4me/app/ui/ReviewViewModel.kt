@@ -20,11 +20,14 @@ import com.chess4me.app.data.GameReviewWorker
 import com.chess4me.app.data.LoadedGame
 import com.chess4me.app.data.MoveReview
 import com.chess4me.app.data.PgnLoader
+import com.chess4me.app.data.RecentGame
+import com.chess4me.app.data.RecentGamesStore
 import com.chess4me.app.data.ReviewEngine
 import com.chess4me.app.data.ReviewResultStore
 import com.chess4me.app.data.ReviewSummary
 import com.chess4me.app.data.SavedChessComGame
 import com.chess4me.app.data.StockfishEngine
+import com.chess4me.app.data.updateRecentGames
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,6 +46,9 @@ enum class ReviewTab { MOVES, IDEAS, REVIEW, GRAPH }
 
 data class UiState(
     val game: LoadedGame? = null,
+    val showHome: Boolean = true,
+    val recentGames: List<RecentGame> = emptyList(),
+    val gameOpenVersion: Long = 0,
     val ply: Int = 0,
     val depth: Int = 14,
     val threads: Int = 2,
@@ -77,6 +83,8 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     private val appearancePreferences =
         appContext.getSharedPreferences("appearance", Context.MODE_PRIVATE)
     private val chessComPreferences = ChessComSyncPrefs.preferences(appContext)
+    private val recentGamesStore = RecentGamesStore(appContext)
+    private var recentGamesReadable = true
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
@@ -131,17 +139,34 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
                 chessComSyncMessage = chessComPreferences.getString(ChessComSyncPrefs.KEY_STATUS, null)
             )
         }
+        try {
+            val recentGames = recentGamesStore.read()
+            _ui.update { it.copy(recentGames = recentGames) }
+        } catch (error: IOException) {
+            recentGamesReadable = false
+            _ui.update { it.copy(error = error.message) }
+        }
         refreshChessComSavedGames()
     }
 
     fun loadPgn(text: String): Boolean {
         try {
             val game = PgnLoader.parse(text)
+            if (text == currentPgn && _ui.value.game != null) {
+                _ui.update {
+                    it.copy(showHome = false, showPgnDialog = false, gameOpenVersion = it.gameOpenVersion + 1)
+                }
+                recordRecentGame(text, game)
+                return true
+            }
             cancelActiveReview(showStoppedMessage = false)
             liveJob?.cancel()
             currentPgn = text
             _ui.value = UiState(
                 game = game,
+                showHome = false,
+                recentGames = _ui.value.recentGames,
+                gameOpenVersion = _ui.value.gameOpenVersion + 1,
                 ply = 0,
                 depth = _ui.value.depth,
                 threads = _ui.value.threads,
@@ -149,10 +174,15 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
                 boardStyle = _ui.value.boardStyle,
                 pieceStyle = _ui.value.pieceStyle,
                 showMoveArrows = _ui.value.showMoveArrows,
+                chessComUsernames = _ui.value.chessComUsernames,
+                chessComSyncEnabled = _ui.value.chessComSyncEnabled,
+                chessComScanFrequency = _ui.value.chessComScanFrequency,
+                chessComSyncMessage = _ui.value.chessComSyncMessage,
                 chessComSavedGames = _ui.value.chessComSavedGames,
                 showPgnDialog = false
             )
             analyzeCurrent()
+            recordRecentGame(text, game)
             return true
         } catch (e: PgnLoader.PgnParseException) {
             _ui.update { it.copy(error = e.message) }
@@ -160,6 +190,29 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
             _ui.update { it.copy(error = "Could not read PGN: ${e.message}") }
         }
         return false
+    }
+
+    private fun recordRecentGame(pgn: String, game: LoadedGame) {
+        val recent = updateRecentGames(
+            _ui.value.recentGames,
+            RecentGame(pgn, game.white, game.black, game.result, game.event)
+        )
+        _ui.update { it.copy(recentGames = recent) }
+        if (!recentGamesReadable) {
+            _ui.update { it.copy(error = "Recent games could not be saved because the existing history could not be read.") }
+            return
+        }
+        try {
+            recentGamesStore.write(recent)
+        } catch (error: IOException) {
+            _ui.update { it.copy(error = error.message) }
+        }
+    }
+
+    fun showHome() = _ui.update { it.copy(showHome = true) }
+
+    fun resumeGame() {
+        if (_ui.value.game != null) _ui.update { it.copy(showHome = false) }
     }
 
     fun loadChessComGame(gameId: String): Boolean {

@@ -116,7 +116,10 @@ data class ReviewSummary(
     val counts: Map<MoveQuality, Int>,
     val reviews: List<MoveReview>,
     val evals: List<WhiteEval>
-)
+) {
+    fun moveCounts(side: Side?): Map<MoveQuality, Int> =
+        if (side == null) counts else reviews.filter { it.side == side }.groupingBy { it.quality }.eachCount()
+}
 
 fun uciToSquare(uci: String, index: Int): Square? {
     if (uci.length < 4 || index !in 0..1) return null

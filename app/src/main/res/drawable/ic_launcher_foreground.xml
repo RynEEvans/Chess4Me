@@ -24,7 +24,7 @@
         <path
             android:pathData="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"
             android:fillColor="@android:color/transparent"
-            android:strokeColor="#156346"
+            android:strokeColor="#1565C0"
             android:strokeWidth="1.2"
             android:strokeLineCap="round" />
     </group>

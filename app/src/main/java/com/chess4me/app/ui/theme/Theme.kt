@@ -8,8 +8,8 @@ import androidx.compose.ui.graphics.Color
 val Background = Color(0xFF16181D)
 val Surface = Color(0xFF20232A)
 val SurfaceElevated = Color(0xFF2A2E37)
-val Accent = Color(0xFF4CAF7D)
-val AccentSoft = Color(0xFF263A31)
+val Accent = Color(0xFF64B5F6)
+val AccentSoft = Color(0xFF263746)
 val BoardLight = Color(0xFFEBECD0)
 val BoardDark = Color(0xFF779556)
 val LastMoveHighlight = Color(0xFFF6F669)
@@ -17,7 +17,7 @@ val BestMoveHighlight = Color(0xFF66D9E8)
 
 private val DarkColors = darkColorScheme(
     primary = Accent,
-    onPrimary = Color(0xFF0E1A14),
+    onPrimary = Color(0xFF0A1C2A),
     secondary = AccentSoft,
     background = Background,
     onBackground = Color(0xFFECEEF2),

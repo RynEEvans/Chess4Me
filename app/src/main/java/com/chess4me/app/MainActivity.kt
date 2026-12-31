@@ -14,7 +14,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val viewModel = ViewModelProvider(this, ReviewViewModel.Factory(this))[ReviewViewModel::class.java]
-        intent.getStringExtra(EXTRA_CHESS_COM_GAME_ID)?.let(viewModel::loadChessComGame)
+        if (savedInstanceState == null || viewModel.ui.value.game == null) {
+            intent.getStringExtra(EXTRA_CHESS_COM_GAME_ID)?.let(viewModel::loadChessComGame)
+        }
         setContent {
             Chess4MeTheme {
                 ReviewScreen(viewModel)
