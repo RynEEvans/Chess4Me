@@ -1,5 +1,6 @@
 package com.chess4me.app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -28,9 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.IntOffset
+import androidx.compose.ui.graphics.IntSize
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -82,7 +88,8 @@ enum class BoardStyle(
 enum class PieceStyle(
     val label: String,
     private val whitePieces: IntArray,
-    private val blackPieces: IntArray
+    private val blackPieces: IntArray,
+    val usesMountedCells: Boolean = false
 ) {
     CLASSIC(
         "Classic",
@@ -138,6 +145,30 @@ enum class PieceStyle(
             R.drawable.piece_wood_black_k, R.drawable.piece_wood_black_q, R.drawable.piece_wood_black_r,
             R.drawable.piece_wood_black_b, R.drawable.piece_wood_black_n, R.drawable.piece_wood_black_p
         )
+    ),
+    DARK_MOUNTED(
+        "Dark mounted",
+        intArrayOf(
+            R.drawable.piece_dark_mounted_k, R.drawable.piece_dark_mounted_q, R.drawable.piece_dark_mounted_r,
+            R.drawable.piece_dark_mounted_b, R.drawable.piece_dark_mounted_n, R.drawable.piece_dark_mounted_p
+        ),
+        intArrayOf(
+            R.drawable.piece_dark_mounted_k, R.drawable.piece_dark_mounted_q, R.drawable.piece_dark_mounted_r,
+            R.drawable.piece_dark_mounted_b, R.drawable.piece_dark_mounted_n, R.drawable.piece_dark_mounted_p
+        ),
+        usesMountedCells = true
+    ),
+    WHITE_MOUNTED(
+        "White mounted",
+        intArrayOf(
+            R.drawable.piece_white_mounted_k, R.drawable.piece_white_mounted_q, R.drawable.piece_white_mounted_r,
+            R.drawable.piece_white_mounted_b, R.drawable.piece_white_mounted_n, R.drawable.piece_white_mounted_p
+        ),
+        intArrayOf(
+            R.drawable.piece_white_mounted_k, R.drawable.piece_white_mounted_q, R.drawable.piece_white_mounted_r,
+            R.drawable.piece_white_mounted_b, R.drawable.piece_white_mounted_n, R.drawable.piece_white_mounted_p
+        ),
+        usesMountedCells = true
     );
 
     fun drawableFor(piece: Piece): Int? {
@@ -157,6 +188,27 @@ enum class PieceStyle(
             else -> return null
         }
         return resources.getOrNull(index)
+    }
+}
+
+@Composable
+private fun MountedSpritePiece(
+    resourceId: Int,
+    boardRow: Int,
+    modifier: Modifier = Modifier
+) {
+    val spriteSheet = ImageBitmap.imageResource(resourceId)
+    val cellHeight = spriteSheet.height / 3
+    val cellIndex = if (boardRow < 4) 0 else 2
+
+    Canvas(modifier = modifier) {
+        drawImage(
+            image = spriteSheet,
+            srcOffset = IntOffset(0, cellIndex * cellHeight),
+            srcSize = IntSize(spriteSheet.width, cellHeight),
+            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            filterQuality = FilterQuality.High
+        )
     }
 }
 
@@ -317,12 +369,20 @@ private fun ChessBoard(
                             ) {
                                 val piece = position.board[8 - rank][file - 'a']
                                 pieceStyle.drawableFor(piece)?.let { res ->
-                                    Image(
-                                        painter = painterResource(res),
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize().padding(1.dp),
-                                        contentScale = ContentScale.Fit
-                                    )
+                                    if (pieceStyle.usesMountedCells) {
+                                        MountedSpritePiece(
+                                            resourceId = res,
+                                            boardRow = row,
+                                            modifier = Modifier.fillMaxSize().padding(1.dp)
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(res),
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize().padding(1.dp),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                    }
                                 }
                                 if (col == 0) {
                                     Text(
