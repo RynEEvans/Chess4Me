@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -220,19 +221,8 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                     IconButton(onClick = { viewModel.setShowPgnDialog(true) }) {
                         Icon(Icons.Default.UploadFile, contentDescription = "Import PGN")
                     }
-                    if (ui.game != null && !ui.showHome) {
-                        IconButton(onClick = { showFullscreenBoard = true }) {
-                            Icon(Icons.Default.Fullscreen, contentDescription = "Full-screen board")
-                        }
-                        IconButton(onClick = { viewModel.toggleFlip() }) {
-                            Icon(Icons.Default.Flip, contentDescription = "Flip board")
-                        }
-                    }
                     IconButton(onClick = { viewModel.setShowSettings(true) }) {
                         Icon(Icons.Default.Settings, contentDescription = "Engine settings")
-                    }
-                    IconButton(onClick = { viewModel.setShowLicense(true) }) {
-                        Icon(Icons.Default.Description, contentDescription = "License")
                     }
                 }
             )
@@ -246,6 +236,7 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                     onImport = { viewModel.setShowPgnDialog(true) },
                     onChessCom = { showChessComImport = true },
                     onSettings = { viewModel.setShowSettings(true) },
+                    onLicense = { viewModel.setShowLicense(true) },
                     onRecent = { viewModel.loadPgn(it.pgn) },
                     onSample = { viewModel.loadPgn(it.pgn) }
                 )
@@ -254,12 +245,26 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                     val landscape = maxWidth > maxHeight * 1.1f
                     if (landscape) {
                         Row(modifier = Modifier.fillMaxSize()) {
-                            BoardColumn(viewModel, ui, landscape = true, modifier = Modifier.weight(1.4f))
+                            BoardColumn(
+                                viewModel,
+                                ui,
+                                onFullscreenBoard = { showFullscreenBoard = true },
+                                onFlipBoard = viewModel::toggleFlip,
+                                landscape = true,
+                                modifier = Modifier.weight(1.4f)
+                            )
                             SidePanel(viewModel, ui, onStartReview = startReview, modifier = Modifier.weight(0.6f))
                         }
                     } else {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            BoardColumn(viewModel, ui, landscape = false, modifier = Modifier.weight(1.12f))
+                            BoardColumn(
+                                viewModel,
+                                ui,
+                                onFullscreenBoard = { showFullscreenBoard = true },
+                                onFlipBoard = viewModel::toggleFlip,
+                                landscape = false,
+                                modifier = Modifier.weight(1.12f)
+                            )
                             SidePanel(viewModel, ui, onStartReview = startReview, modifier = Modifier.weight(1f))
                         }
                     }
@@ -392,6 +397,7 @@ private fun HomeScreen(
     onImport: () -> Unit,
     onChessCom: () -> Unit,
     onSettings: () -> Unit,
+    onLicense: () -> Unit,
     onRecent: (RecentGame) -> Unit,
     onSample: (PgnLoader.SampleGame) -> Unit
 ) {
@@ -444,6 +450,12 @@ private fun HomeScreen(
         Spacer(Modifier.height(6.dp))
         OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) {
             Text("Settings")
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = onLicense, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Description, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("About & License")
         }
         Spacer(Modifier.height(20.dp))
         Text(
@@ -500,7 +512,14 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, landscape: Boolean = false, modifier: Modifier = Modifier) {
+private fun BoardColumn(
+    viewModel: ReviewViewModel,
+    ui: UiState,
+    onFullscreenBoard: () -> Unit,
+    onFlipBoard: () -> Unit,
+    landscape: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     val game = ui.game ?: return
     val pos = game.positions[ui.ply]
     val analysis = ui.liveAnalysis ?: ui.analyses.getOrNull(ui.ply)
@@ -553,18 +572,37 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, landscape: Bool
 
         Spacer(Modifier.height(if (landscape) 2.dp else 4.dp))
 
-        BoardPanel(
-            position = pos,
-            flipped = ui.flipBoard,
-            eval = eval,
-            bestMoveUci = bestMove,
-            blunderSquare = blunderSquare,
-            suggestedMoves = analysis?.candidates.orEmpty(),
-            showMoveArrows = ui.showMoveArrows,
-            boardStyle = ui.boardStyle,
-            pieceStyle = ui.pieceStyle,
-            modifier = Modifier.fillMaxWidth().weight(1f)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            BoardPanel(
+                position = pos,
+                flipped = ui.flipBoard,
+                eval = eval,
+                bestMoveUci = bestMove,
+                blunderSquare = blunderSquare,
+                suggestedMoves = analysis?.candidates.orEmpty(),
+                showMoveArrows = ui.showMoveArrows,
+                boardStyle = ui.boardStyle,
+                pieceStyle = ui.pieceStyle,
+                modifier = Modifier.weight(1f).fillMaxHeight()
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(
+                    onClick = onFlipBoard,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Default.Flip, contentDescription = "Flip board")
+                }
+                IconButton(
+                    onClick = onFullscreenBoard,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Default.Fullscreen, contentDescription = "Full-screen board")
+                }
+            }
+        }
 
         Spacer(Modifier.height(if (landscape) 3.dp else 6.dp))
 
@@ -614,10 +652,22 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, landscape: Bool
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { viewModel.setPly(0) }, enabled = ui.ply > 0, modifier = Modifier.size(if (landscape) 32.dp else 48.dp)) {
+            IconButton(
+                onClick = { viewModel.setPly(0) },
+                enabled = ui.ply > 0,
+                modifier = Modifier
+                    .size(if (landscape) 32.dp else 48.dp)
+                    .background(Color(0xB3111318), RoundedCornerShape(50))
+            ) {
                 Icon(Icons.Default.FirstPage, contentDescription = "Start")
             }
-            IconButton(onClick = { viewModel.step(-1) }, enabled = ui.ply > 0, modifier = Modifier.size(if (landscape) 32.dp else 48.dp)) {
+            IconButton(
+                onClick = { viewModel.step(-1) },
+                enabled = ui.ply > 0,
+                modifier = Modifier
+                    .size(if (landscape) 32.dp else 48.dp)
+                    .background(Color(0xB3111318), RoundedCornerShape(50))
+            ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous")
             }
             Text(
@@ -627,10 +677,22 @@ private fun BoardColumn(viewModel: ReviewViewModel, ui: UiState, landscape: Bool
                 modifier = Modifier.width(if (landscape) 48.dp else 56.dp),
                 textAlign = TextAlign.Center
             )
-            IconButton(onClick = { viewModel.step(1) }, enabled = ui.ply < game.plies, modifier = Modifier.size(if (landscape) 32.dp else 48.dp)) {
+            IconButton(
+                onClick = { viewModel.step(1) },
+                enabled = ui.ply < game.plies,
+                modifier = Modifier
+                    .size(if (landscape) 32.dp else 48.dp)
+                    .background(Color(0xB3111318), RoundedCornerShape(50))
+            ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next")
             }
-            IconButton(onClick = { viewModel.setPly(game.plies) }, enabled = ui.ply < game.plies, modifier = Modifier.size(if (landscape) 32.dp else 48.dp)) {
+            IconButton(
+                onClick = { viewModel.setPly(game.plies) },
+                enabled = ui.ply < game.plies,
+                modifier = Modifier
+                    .size(if (landscape) 32.dp else 48.dp)
+                    .background(Color(0xB3111318), RoundedCornerShape(50))
+            ) {
                 Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = "End")
             }
         }
