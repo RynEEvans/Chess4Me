@@ -31,8 +31,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.IntOffset
-import androidx.compose.ui.graphics.IntSize
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
@@ -40,6 +38,8 @@ import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -57,6 +57,7 @@ import com.chess4me.app.ui.theme.LastMoveHighlight
 import com.chess4me.app.ui.theme.Accent
 import com.chess4me.app.ui.theme.SurfaceElevated
 import com.github.bhlangonijr.chesslib.Piece
+import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.Square
 import java.util.Locale
 
@@ -64,32 +65,42 @@ enum class BoardStyle(
     val label: String,
     val imageRes: Int? = null,
     val hasFrame: Boolean = false,
-    val cropBottom: Boolean = false
+    val cropBottom: Boolean = false,
+    val selectable: Boolean = true
 ) {
     CLASSIC("Classic"),
     COPPER("Copper", R.drawable.board_art_copper),
     GREEN("Green", R.drawable.board_art_green),
     COPPER_FRAME("Copper frame", R.drawable.board_art_copper_frame, hasFrame = true),
     GREEN_FRAME("Green frame", R.drawable.board_art_green_frame, hasFrame = true),
-    GLASS_MARBLE("Glass / Marble", R.drawable.board_top_glass_marble, cropBottom = true),
-    GLASS_STONE("Glass / Stone", R.drawable.board_top_glass_stone, cropBottom = true),
-    GLASS_WOOD("Glass / Wood", R.drawable.board_top_glass_wood, cropBottom = true),
-    MARBLE_MARBLE("Marble / Marble", R.drawable.board_top_marble_marble, cropBottom = true),
-    MARBLE_STONE("Marble / Stone", R.drawable.board_top_marble_stone, cropBottom = true),
-    MARBLE_WOOD("Marble / Wood", R.drawable.board_top_marble_wood, cropBottom = true),
-    PLASTIC_MARBLE("Plastic / Marble", R.drawable.board_top_plastic_marble, cropBottom = true),
-    PLASTIC_METAL("Plastic / Metal", R.drawable.board_top_plastic_metal, cropBottom = true),
-    PLASTIC_WOOD("Plastic / Wood", R.drawable.board_top_plastic_wood, cropBottom = true),
-    WOOD_MARBLE("Wood / Marble", R.drawable.board_top_wood_marble, cropBottom = true),
-    WOOD_METAL("Wood / Metal", R.drawable.board_top_wood_metal, cropBottom = true),
-    WOOD_WOOD("Wood / Wood", R.drawable.board_top_wood_wood, cropBottom = true)
+    GLASS_MARBLE("Glass", R.drawable.board_top_glass_marble, cropBottom = true),
+    GLASS_STONE("Glass / Stone", R.drawable.board_top_glass_stone, cropBottom = true, selectable = false),
+    GLASS_WOOD("Glass / Wood", R.drawable.board_top_glass_wood, cropBottom = true, selectable = false),
+    MARBLE_MARBLE("Marble", R.drawable.board_top_marble_marble, cropBottom = true),
+    MARBLE_STONE("Marble / Stone", R.drawable.board_top_marble_stone, cropBottom = true, selectable = false),
+    MARBLE_WOOD("Marble / Wood", R.drawable.board_top_marble_wood, cropBottom = true, selectable = false),
+    PLASTIC_MARBLE("Plastic", R.drawable.board_top_plastic_marble, cropBottom = true),
+    PLASTIC_METAL("Plastic / Metal", R.drawable.board_top_plastic_metal, cropBottom = true, selectable = false),
+    PLASTIC_WOOD("Plastic / Wood", R.drawable.board_top_plastic_wood, cropBottom = true, selectable = false),
+    WOOD_MARBLE("Wood", R.drawable.board_top_wood_marble, cropBottom = true),
+    WOOD_METAL("Wood / Metal", R.drawable.board_top_wood_metal, cropBottom = true, selectable = false),
+    WOOD_WOOD("Wood / Wood", R.drawable.board_top_wood_wood, cropBottom = true, selectable = false);
+
+    fun canonical(): BoardStyle = when (this) {
+        GLASS_STONE, GLASS_WOOD -> GLASS_MARBLE
+        MARBLE_STONE, MARBLE_WOOD -> MARBLE_MARBLE
+        PLASTIC_METAL, PLASTIC_WOOD -> PLASTIC_MARBLE
+        WOOD_METAL, WOOD_WOOD -> WOOD_MARBLE
+        else -> this
+    }
 }
 
 enum class PieceStyle(
     val label: String,
     private val whitePieces: IntArray,
     private val blackPieces: IntArray,
-    val usesMountedCells: Boolean = false
+    val usesMountedCells: Boolean = false,
+    private val pixelSpriteRowOffset: Int? = null
 ) {
     CLASSIC(
         "Classic",
@@ -146,11 +157,11 @@ enum class PieceStyle(
             R.drawable.piece_wood_black_b, R.drawable.piece_wood_black_n, R.drawable.piece_wood_black_p
         )
     ),
-    DARK_MOUNTED(
-        "Dark mounted",
+    MOUNTED(
+        "Mounted",
         intArrayOf(
-            R.drawable.piece_dark_mounted_k, R.drawable.piece_dark_mounted_q, R.drawable.piece_dark_mounted_r,
-            R.drawable.piece_dark_mounted_b, R.drawable.piece_dark_mounted_n, R.drawable.piece_dark_mounted_p
+            R.drawable.piece_white_mounted_k, R.drawable.piece_white_mounted_q, R.drawable.piece_white_mounted_r,
+            R.drawable.piece_white_mounted_b, R.drawable.piece_white_mounted_n, R.drawable.piece_white_mounted_p
         ),
         intArrayOf(
             R.drawable.piece_dark_mounted_k, R.drawable.piece_dark_mounted_q, R.drawable.piece_dark_mounted_r,
@@ -158,18 +169,46 @@ enum class PieceStyle(
         ),
         usesMountedCells = true
     ),
-    WHITE_MOUNTED(
-        "White mounted",
-        intArrayOf(
-            R.drawable.piece_white_mounted_k, R.drawable.piece_white_mounted_q, R.drawable.piece_white_mounted_r,
-            R.drawable.piece_white_mounted_b, R.drawable.piece_white_mounted_n, R.drawable.piece_white_mounted_p
-        ),
-        intArrayOf(
-            R.drawable.piece_white_mounted_k, R.drawable.piece_white_mounted_q, R.drawable.piece_white_mounted_r,
-            R.drawable.piece_white_mounted_b, R.drawable.piece_white_mounted_n, R.drawable.piece_white_mounted_p
-        ),
-        usesMountedCells = true
+    PIXEL(
+        "Pixel",
+        IntArray(6) { R.drawable.piece_pixel_sheet },
+        IntArray(6) { R.drawable.piece_pixel_sheet },
+        pixelSpriteRowOffset = 6
+    ),
+    PIXEL_BLUE_GREEN(
+        "Pixel blue / green",
+        IntArray(6) { R.drawable.piece_pixel_sheet },
+        IntArray(6) { R.drawable.piece_pixel_sheet },
+        pixelSpriteRowOffset = 0
     );
+
+    companion object {
+        fun fromSavedName(name: String?): PieceStyle =
+            when (name) {
+                "DARK_MOUNTED", "WHITE_MOUNTED" -> MOUNTED
+                else -> entries.firstOrNull { it.name == name } ?: CLASSIC
+            }
+    }
+
+    internal fun pixelSpriteOffset(piece: Piece): IntOffset? {
+        val baseRow = pixelSpriteRowOffset ?: return null
+        val (column, row) = when (piece) {
+            Piece.WHITE_PAWN -> 2 to 0
+            Piece.WHITE_ROOK -> 2 to 1
+            Piece.WHITE_KNIGHT -> 2 to 2
+            Piece.WHITE_BISHOP -> 2 to 3
+            Piece.WHITE_KING -> 2 to 4
+            Piece.WHITE_QUEEN -> 2 to 5
+            Piece.BLACK_PAWN -> 7 to 0
+            Piece.BLACK_ROOK -> 7 to 1
+            Piece.BLACK_KNIGHT -> 7 to 2
+            Piece.BLACK_BISHOP -> 7 to 3
+            Piece.BLACK_KING -> 7 to 4
+            Piece.BLACK_QUEEN -> 7 to 5
+            else -> return null
+        }
+        return IntOffset(column * 16, (baseRow + row) * 16)
+    }
 
     fun drawableFor(piece: Piece): Int? {
         val (index, resources) = when (piece) {
@@ -192,25 +231,46 @@ enum class PieceStyle(
 }
 
 @Composable
-private fun MountedSpritePiece(
+private fun PixelSpritePiece(
     resourceId: Int,
-    boardRow: Int,
+    sourceOffset: IntOffset,
     modifier: Modifier = Modifier
 ) {
     val spriteSheet = ImageBitmap.imageResource(resourceId)
-    val cellHeight = spriteSheet.height / 3
-    val cellIndex = if (boardRow < 4) 0 else 2
+    Canvas(modifier = modifier) {
+        drawImage(
+            image = spriteSheet,
+            srcOffset = sourceOffset,
+            srcSize = IntSize(16, 16),
+            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            filterQuality = FilterQuality.None
+        )
+    }
+}
+
+@Composable
+private fun MountedSpritePiece(
+    resourceId: Int,
+    side: Side,
+    flipped: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val spriteSheet = ImageBitmap.imageResource(resourceId)
+    val cellSize = spriteSheet.width / 4
 
     Canvas(modifier = modifier) {
         drawImage(
             image = spriteSheet,
-            srcOffset = IntOffset(0, cellIndex * cellHeight),
-            srcSize = IntSize(spriteSheet.width, cellHeight),
+            srcOffset = mountedSpriteOffset(side, flipped, cellSize),
+            srcSize = IntSize(cellSize, cellSize),
             dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-            filterQuality = FilterQuality.High
+            filterQuality = FilterQuality.None
         )
     }
 }
+
+internal fun mountedSpriteOffset(side: Side, flipped: Boolean, cellSize: Int): IntOffset =
+    IntOffset(if ((side == Side.WHITE) != flipped) 2 * cellSize else 0, 0)
 
 internal fun displayCoords(square: Square, flipped: Boolean): Pair<Int, Int> {
     val value = square.value().lowercase(Locale.ROOT)
@@ -369,10 +429,18 @@ private fun ChessBoard(
                             ) {
                                 val piece = position.board[8 - rank][file - 'a']
                                 pieceStyle.drawableFor(piece)?.let { res ->
-                                    if (pieceStyle.usesMountedCells) {
+                                    val pixelOffset = pieceStyle.pixelSpriteOffset(piece)
+                                    if (pixelOffset != null) {
+                                        PixelSpritePiece(
+                                            resourceId = res,
+                                            sourceOffset = pixelOffset,
+                                            modifier = Modifier.fillMaxSize().padding(1.dp)
+                                        )
+                                    } else if (pieceStyle.usesMountedCells) {
                                         MountedSpritePiece(
                                             resourceId = res,
-                                            boardRow = row,
+                                            side = piece.pieceSide,
+                                            flipped = flipped,
                                             modifier = Modifier.fillMaxSize().padding(1.dp)
                                         )
                                     } else {

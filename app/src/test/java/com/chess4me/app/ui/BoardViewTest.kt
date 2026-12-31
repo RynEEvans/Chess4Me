@@ -1,13 +1,91 @@
 package com.chess4me.app.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
 import com.chess4me.app.data.PgnLoader
 import com.chess4me.app.data.uciToSquare
+import com.github.bhlangonijr.chesslib.Piece
+import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.Square
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BoardViewTest {
+    @Test
+    fun duplicateBoardStylesRestoreToTheirVisibleEquivalent() {
+        assertEquals(
+            listOf("Classic", "Copper", "Green", "Copper frame", "Green frame", "Glass", "Marble", "Plastic", "Wood"),
+            BoardStyle.entries.filter { it.selectable }.map { it.label }
+        )
+        for (style in BoardStyle.entries) {
+            assertEquals(true, style.canonical().selectable)
+            if (style.selectable) assertEquals(style, style.canonical())
+        }
+        assertEquals(BoardStyle.GLASS_MARBLE, BoardStyle.GLASS_STONE.canonical())
+        assertEquals(BoardStyle.GLASS_MARBLE, BoardStyle.GLASS_WOOD.canonical())
+        assertEquals(BoardStyle.MARBLE_MARBLE, BoardStyle.MARBLE_STONE.canonical())
+        assertEquals(BoardStyle.MARBLE_MARBLE, BoardStyle.MARBLE_WOOD.canonical())
+        assertEquals(BoardStyle.PLASTIC_MARBLE, BoardStyle.PLASTIC_METAL.canonical())
+        assertEquals(BoardStyle.PLASTIC_MARBLE, BoardStyle.PLASTIC_WOOD.canonical())
+        assertEquals(BoardStyle.WOOD_MARBLE, BoardStyle.WOOD_METAL.canonical())
+        assertEquals(BoardStyle.WOOD_MARBLE, BoardStyle.WOOD_WOOD.canonical())
+    }
+
+    @Test
+    fun mountedSpritesUseSideAndBoardOrientationForFacing() {
+        assertEquals(IntOffset(0, 0), mountedSpriteOffset(Side.BLACK, false, 48))
+        assertEquals(IntOffset(96, 0), mountedSpriteOffset(Side.WHITE, false, 48))
+        assertEquals(IntOffset(96, 0), mountedSpriteOffset(Side.BLACK, true, 48))
+        assertEquals(IntOffset(0, 0), mountedSpriteOffset(Side.WHITE, true, 48))
+    }
+
+    @Test
+    fun mountedStyleUsesBothColorsAndRestoresPreviousSelections() {
+        val white = listOf(Piece.WHITE_KING, Piece.WHITE_QUEEN, Piece.WHITE_ROOK, Piece.WHITE_BISHOP, Piece.WHITE_KNIGHT, Piece.WHITE_PAWN)
+        val black = listOf(Piece.BLACK_KING, Piece.BLACK_QUEEN, Piece.BLACK_ROOK, Piece.BLACK_BISHOP, Piece.BLACK_KNIGHT, Piece.BLACK_PAWN)
+        val whiteResources = listOf(
+            com.chess4me.app.R.drawable.piece_white_mounted_k, com.chess4me.app.R.drawable.piece_white_mounted_q,
+            com.chess4me.app.R.drawable.piece_white_mounted_r, com.chess4me.app.R.drawable.piece_white_mounted_b,
+            com.chess4me.app.R.drawable.piece_white_mounted_n, com.chess4me.app.R.drawable.piece_white_mounted_p
+        )
+        val blackResources = listOf(
+            com.chess4me.app.R.drawable.piece_dark_mounted_k, com.chess4me.app.R.drawable.piece_dark_mounted_q,
+            com.chess4me.app.R.drawable.piece_dark_mounted_r, com.chess4me.app.R.drawable.piece_dark_mounted_b,
+            com.chess4me.app.R.drawable.piece_dark_mounted_n, com.chess4me.app.R.drawable.piece_dark_mounted_p
+        )
+        white.forEachIndexed { index, piece -> assertEquals(whiteResources[index], PieceStyle.MOUNTED.drawableFor(piece)) }
+        black.forEachIndexed { index, piece -> assertEquals(blackResources[index], PieceStyle.MOUNTED.drawableFor(piece)) }
+        assertEquals(PieceStyle.MOUNTED, PieceStyle.fromSavedName("WHITE_MOUNTED"))
+        assertEquals(PieceStyle.MOUNTED, PieceStyle.fromSavedName("DARK_MOUNTED"))
+        assertEquals(PieceStyle.MOUNTED, PieceStyle.fromSavedName("MOUNTED"))
+        assertEquals(PieceStyle.CLASSIC, PieceStyle.fromSavedName(null))
+    }
+
+    @Test
+    fun pixelStylesMapEveryPieceToTheCorrectSpriteCell() {
+        val whitePieces = listOf(
+            Piece.WHITE_PAWN, Piece.WHITE_ROOK, Piece.WHITE_KNIGHT,
+            Piece.WHITE_BISHOP, Piece.WHITE_KING, Piece.WHITE_QUEEN
+        )
+        val blackPieces = listOf(
+            Piece.BLACK_PAWN, Piece.BLACK_ROOK, Piece.BLACK_KNIGHT,
+            Piece.BLACK_BISHOP, Piece.BLACK_KING, Piece.BLACK_QUEEN
+        )
+        for ((style, baseRow) in listOf(PieceStyle.PIXEL to 6, PieceStyle.PIXEL_BLUE_GREEN to 0)) {
+            whitePieces.forEachIndexed { row, piece ->
+                assertEquals(IntOffset(32, (baseRow + row) * 16), style.pixelSpriteOffset(piece))
+                assertEquals(com.chess4me.app.R.drawable.piece_pixel_sheet, style.drawableFor(piece))
+            }
+            blackPieces.forEachIndexed { row, piece ->
+                assertEquals(IntOffset(112, (baseRow + row) * 16), style.pixelSpriteOffset(piece))
+                assertEquals(com.chess4me.app.R.drawable.piece_pixel_sheet, style.drawableFor(piece))
+            }
+            assertNull(style.pixelSpriteOffset(Piece.NONE))
+        }
+        assertNull(PieceStyle.CLASSIC.pixelSpriteOffset(Piece.WHITE_KING))
+    }
+
     @Test
     fun bestMoveEndpointsConvertToBoardSquares() {
         val from = uciToSquare("e2e4", 0)
@@ -60,5 +138,3 @@ class BoardViewTest {
         assertEquals("Ply 3 to", Square.F3, game.positions[3].to)
     }
 }
-
-

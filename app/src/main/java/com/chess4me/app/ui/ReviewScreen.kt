@@ -1246,7 +1246,7 @@ private fun SettingsDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    BoardStyle.entries.forEach { style ->
+                    BoardStyle.entries.filter { it.selectable }.forEach { style ->
                         FilterChip(
                             selected = boardStyle == style,
                             onClick = { onBoardStyle(style) },

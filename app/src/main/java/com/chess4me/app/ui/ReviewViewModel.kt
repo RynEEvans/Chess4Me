@@ -123,10 +123,8 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
         val cpus = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val boardStyle = BoardStyle.entries.firstOrNull {
             it.name == appearancePreferences.getString(KEY_BOARD_STYLE, null)
-        } ?: BoardStyle.CLASSIC
-        val pieceStyle = PieceStyle.entries.firstOrNull {
-            it.name == appearancePreferences.getString(KEY_PIECE_STYLE, null)
-        } ?: PieceStyle.CLASSIC
+        }?.canonical() ?: BoardStyle.CLASSIC
+        val pieceStyle = PieceStyle.fromSavedName(appearancePreferences.getString(KEY_PIECE_STYLE, null))
         _ui.update {
             it.copy(
                 threads = cpus,
