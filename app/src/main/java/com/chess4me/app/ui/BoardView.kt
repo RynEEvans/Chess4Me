@@ -48,6 +48,8 @@ import com.chess4me.app.ui.theme.BestMoveHighlight
 import com.chess4me.app.ui.theme.BoardDark
 import com.chess4me.app.ui.theme.BoardLight
 import com.chess4me.app.ui.theme.LastMoveHighlight
+import com.chess4me.app.ui.theme.Accent
+import com.chess4me.app.ui.theme.SurfaceElevated
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.Square
 import java.util.Locale
@@ -447,12 +449,12 @@ fun FullscreenBoardDialog(
                         enabled = ply > 0,
                         modifier = Modifier
                             .size(48.dp)
-                            .background(Color(0xB3111318), RoundedCornerShape(50))
+                            .background(SurfaceElevated, RoundedCornerShape(50))
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Previous move",
-                            tint = if (ply > 0) Color.White else Color.White.copy(alpha = 0.35f)
+                            tint = if (ply > 0) Accent else Accent.copy(alpha = 0.35f)
                         )
                     }
                     Spacer(Modifier.weight(1f))
@@ -461,12 +463,12 @@ fun FullscreenBoardDialog(
                         enabled = ply < totalPlies,
                         modifier = Modifier
                             .size(48.dp)
-                            .background(Color(0xB3111318), RoundedCornerShape(50))
+                            .background(SurfaceElevated, RoundedCornerShape(50))
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = "Next move",
-                            tint = if (ply < totalPlies) Color.White else Color.White.copy(alpha = 0.35f)
+                            tint = if (ply < totalPlies) Accent else Accent.copy(alpha = 0.35f)
                         )
                     }
                 }

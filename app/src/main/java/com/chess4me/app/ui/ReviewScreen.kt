@@ -591,15 +591,19 @@ private fun BoardColumn(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 IconButton(
                     onClick = onFlipBoard,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(SurfaceElevated, RoundedCornerShape(50))
                 ) {
-                    Icon(Icons.Default.Flip, contentDescription = "Flip board")
+                    Icon(Icons.Default.Flip, contentDescription = "Flip board", tint = Accent)
                 }
                 IconButton(
                     onClick = onFullscreenBoard,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(SurfaceElevated, RoundedCornerShape(50))
                 ) {
-                    Icon(Icons.Default.Fullscreen, contentDescription = "Full-screen board")
+                    Icon(Icons.Default.Fullscreen, contentDescription = "Full-screen board", tint = Accent)
                 }
             }
         }
@@ -657,18 +661,26 @@ private fun BoardColumn(
                 enabled = ui.ply > 0,
                 modifier = Modifier
                     .size(if (landscape) 32.dp else 48.dp)
-                    .background(Color(0xB3111318), RoundedCornerShape(50))
+                    .background(SurfaceElevated, RoundedCornerShape(50))
             ) {
-                Icon(Icons.Default.FirstPage, contentDescription = "Start")
+                Icon(
+                    Icons.Default.FirstPage,
+                    contentDescription = "Start",
+                    tint = if (ui.ply > 0) Accent else Accent.copy(alpha = 0.35f)
+                )
             }
             IconButton(
                 onClick = { viewModel.step(-1) },
                 enabled = ui.ply > 0,
                 modifier = Modifier
                     .size(if (landscape) 32.dp else 48.dp)
-                    .background(Color(0xB3111318), RoundedCornerShape(50))
+                    .background(SurfaceElevated, RoundedCornerShape(50))
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous")
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Previous",
+                    tint = if (ui.ply > 0) Accent else Accent.copy(alpha = 0.35f)
+                )
             }
             Text(
                 text = "${ui.ply} / ${game.plies}",
@@ -682,18 +694,26 @@ private fun BoardColumn(
                 enabled = ui.ply < game.plies,
                 modifier = Modifier
                     .size(if (landscape) 32.dp else 48.dp)
-                    .background(Color(0xB3111318), RoundedCornerShape(50))
+                    .background(SurfaceElevated, RoundedCornerShape(50))
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next")
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "Next",
+                    tint = if (ui.ply < game.plies) Accent else Accent.copy(alpha = 0.35f)
+                )
             }
             IconButton(
                 onClick = { viewModel.setPly(game.plies) },
                 enabled = ui.ply < game.plies,
                 modifier = Modifier
                     .size(if (landscape) 32.dp else 48.dp)
-                    .background(Color(0xB3111318), RoundedCornerShape(50))
+                    .background(SurfaceElevated, RoundedCornerShape(50))
             ) {
-                Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = "End")
+                Icon(
+                    Icons.AutoMirrored.Filled.LastPage,
+                    contentDescription = "End",
+                    tint = if (ui.ply < game.plies) Accent else Accent.copy(alpha = 0.35f)
+                )
             }
         }
     }
@@ -716,10 +736,10 @@ private fun SidePanel(
                     modifier = Modifier
                         .weight(1f)
                         .background(
-                            Color.White.copy(alpha = if (ui.tab == tab) 0.16f else 0.07f),
+                            if (ui.tab == tab) Accent.copy(alpha = 0.16f) else SurfaceElevated,
                             RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
                         ),
-                    selectedContentColor = Color.White,
+                    selectedContentColor = Accent,
                     unselectedContentColor = Color(0xFFB4BAC6),
                     text = {
                         Text(
