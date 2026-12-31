@@ -2,6 +2,7 @@ package com.chess4me.app.ui
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.chess4me.app.data.PgnLoader
 import com.chess4me.app.data.uciToSquare
 import com.github.bhlangonijr.chesslib.Piece
@@ -12,6 +13,28 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BoardViewTest {
+    @Test
+    fun squarePreviewsCropCorrectCellsFromBoardImages() {
+        assertEquals(IntOffset(0, 0) to 20, boardSquareSource(160, hasFrame = false, light = true))
+        assertEquals(IntOffset(20, 0) to 20, boardSquareSource(160, hasFrame = false, light = false))
+        assertEquals(IntOffset(8, 8) to 20, boardSquareSource(176, hasFrame = true, light = true))
+        assertEquals(IntOffset(28, 8) to 20, boardSquareSource(176, hasFrame = true, light = false))
+        assertEquals(IntOffset(0, 0) to 64, boardSquareSource(512, hasFrame = false, light = true))
+        assertEquals(IntOffset(64, 0) to 64, boardSquareSource(512, hasFrame = false, light = false))
+    }
+
+    @Test
+    fun mountedSpritesDrawAtTwiceTheCellSizeCenteredOnTheSquare() {
+        assertEquals(
+            IntOffset(-24, -24) to IntSize(96, 96),
+            mountedSpriteDestination(IntSize(48, 48))
+        )
+        assertEquals(
+            IntOffset(-15, -20) to IntSize(60, 80),
+            mountedSpriteDestination(IntSize(30, 40))
+        )
+    }
+
     @Test
     fun duplicateBoardStylesRestoreToTheirVisibleEquivalent() {
         assertEquals(

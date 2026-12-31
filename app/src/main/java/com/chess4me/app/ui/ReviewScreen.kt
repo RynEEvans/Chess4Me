@@ -111,6 +111,7 @@ import com.chess4me.app.ui.theme.Accent
 import com.chess4me.app.ui.theme.Surface
 import com.chess4me.app.ui.theme.SurfaceElevated
 import com.github.bhlangonijr.chesslib.Side
+import com.github.bhlangonijr.chesslib.Piece
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -292,6 +293,7 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                 threads = ui.threads,
                 boardStyle = ui.boardStyle,
                 pieceStyle = ui.pieceStyle,
+                flipped = ui.flipBoard,
                 showMoveArrows = ui.showMoveArrows,
                 onDepth = { viewModel.setDepth(it) },
                 onThreads = { viewModel.setThreads(it) },
@@ -1216,6 +1218,19 @@ private fun PgnDialog(
     )
 }
 
+@Composable
+private fun StylePreview(label: String, content: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
+        Text(label, fontSize = 11.sp)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsDialog(
@@ -1223,6 +1238,7 @@ private fun SettingsDialog(
     threads: Int,
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
+    flipped: Boolean,
     showMoveArrows: Boolean,
     onDepth: (Int) -> Unit,
     onThreads: (Int) -> Unit,
@@ -1254,6 +1270,14 @@ private fun SettingsDialog(
                         )
                     }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StylePreview("Black square") {
+                        BoardSquarePreview(boardStyle, light = false, modifier = Modifier.fillMaxSize())
+                    }
+                    StylePreview("White square") {
+                        BoardSquarePreview(boardStyle, light = true, modifier = Modifier.fillMaxSize())
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Text("Piece style", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Row(
@@ -1266,6 +1290,16 @@ private fun SettingsDialog(
                             onClick = { onPieceStyle(style) },
                             label = { Text(style.label, fontSize = 12.sp) }
                         )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StylePreview("Black pawn") {
+                        BoardSquarePreview(boardStyle, light = true, modifier = Modifier.fillMaxSize())
+                        BoardPiece(Piece.BLACK_PAWN, pieceStyle, flipped, Modifier.fillMaxSize())
+                    }
+                    StylePreview("White pawn") {
+                        BoardSquarePreview(boardStyle, light = false, modifier = Modifier.fillMaxSize())
+                        BoardPiece(Piece.WHITE_PAWN, pieceStyle, flipped, Modifier.fillMaxSize())
                     }
                 }
                 Row(

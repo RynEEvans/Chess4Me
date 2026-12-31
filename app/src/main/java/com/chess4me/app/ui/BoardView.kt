@@ -231,6 +231,56 @@ enum class PieceStyle(
 }
 
 @Composable
+internal fun BoardSquarePreview(style: BoardStyle, light: Boolean, modifier: Modifier = Modifier) {
+    val resourceId = style.imageRes
+    if (resourceId == null) {
+        Box(modifier.background(if (light) BoardLight else BoardDark))
+    } else {
+        val image = ImageBitmap.imageResource(resourceId)
+        val (offset, squareSize) = boardSquareSource(image.width, style.hasFrame, light)
+        Canvas(modifier = modifier) {
+            drawImage(
+                image = image,
+                srcOffset = offset,
+                srcSize = IntSize(squareSize, squareSize),
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                filterQuality = FilterQuality.None
+            )
+        }
+    }
+}
+
+internal fun boardSquareSource(imageWidth: Int, hasFrame: Boolean, light: Boolean): Pair<IntOffset, Int> {
+    val inset = if (hasFrame) imageWidth * 8 / 176 else 0
+    val squareSize = (imageWidth - 2 * inset) / 8
+    return IntOffset(inset + if (light) 0 else squareSize, inset) to squareSize
+}
+
+@Composable
+internal fun BoardPiece(
+    piece: Piece,
+    style: PieceStyle,
+    flipped: Boolean,
+    modifier: Modifier = Modifier
+) {
+    style.drawableFor(piece)?.let { res ->
+        val pixelOffset = style.pixelSpriteOffset(piece)
+        if (pixelOffset != null) {
+            PixelSpritePiece(res, pixelOffset, modifier.padding(1.dp))
+        } else if (style.usesMountedCells) {
+            MountedSpritePiece(res, piece.pieceSide, flipped, modifier.padding(1.dp))
+        } else {
+            Image(
+                painter = painterResource(res),
+                contentDescription = null,
+                modifier = modifier.padding(1.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
+    }
+}
+
+@Composable
 private fun PixelSpritePiece(
     resourceId: Int,
     sourceOffset: IntOffset,
@@ -259,15 +309,23 @@ private fun MountedSpritePiece(
     val cellSize = spriteSheet.width / 4
 
     Canvas(modifier = modifier) {
+        val (destinationOffset, destinationSize) = mountedSpriteDestination(
+            IntSize(size.width.toInt(), size.height.toInt())
+        )
         drawImage(
             image = spriteSheet,
             srcOffset = mountedSpriteOffset(side, flipped, cellSize),
             srcSize = IntSize(cellSize, cellSize),
-            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            dstOffset = destinationOffset,
+            dstSize = destinationSize,
             filterQuality = FilterQuality.None
         )
     }
 }
+
+internal fun mountedSpriteDestination(cellSize: IntSize): Pair<IntOffset, IntSize> =
+    IntOffset(-cellSize.width / 2, -cellSize.height / 2) to
+        IntSize(cellSize.width * 2, cellSize.height * 2)
 
 internal fun mountedSpriteOffset(side: Side, flipped: Boolean, cellSize: Int): IntOffset =
     IntOffset(if ((side == Side.WHITE) != flipped) 2 * cellSize else 0, 0)
@@ -428,30 +486,7 @@ private fun ChessBoard(
                                     )
                             ) {
                                 val piece = position.board[8 - rank][file - 'a']
-                                pieceStyle.drawableFor(piece)?.let { res ->
-                                    val pixelOffset = pieceStyle.pixelSpriteOffset(piece)
-                                    if (pixelOffset != null) {
-                                        PixelSpritePiece(
-                                            resourceId = res,
-                                            sourceOffset = pixelOffset,
-                                            modifier = Modifier.fillMaxSize().padding(1.dp)
-                                        )
-                                    } else if (pieceStyle.usesMountedCells) {
-                                        MountedSpritePiece(
-                                            resourceId = res,
-                                            side = piece.pieceSide,
-                                            flipped = flipped,
-                                            modifier = Modifier.fillMaxSize().padding(1.dp)
-                                        )
-                                    } else {
-                                        Image(
-                                            painter = painterResource(res),
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize().padding(1.dp),
-                                            contentScale = ContentScale.Fit
-                                        )
-                                    }
-                                }
+                                BoardPiece(piece, pieceStyle, flipped, Modifier.fillMaxSize())
                                 if (col == 0) {
                                     Text(
                                         text = "$rank",
