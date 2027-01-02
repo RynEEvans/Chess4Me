@@ -2,11 +2,14 @@ package com.chess4me.app.ui
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.media.AudioAttributes
+import android.media.SoundPool
 import androidx.lifecycle.Observer
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.chess4me.app.R
 import androidx.work.Data
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -17,6 +20,8 @@ import com.chess4me.app.data.ChessComSyncPrefs
 import com.chess4me.app.data.ChessComSyncScheduler
 import com.chess4me.app.data.EngineAnalysis
 import com.chess4me.app.data.GameReviewWorker
+import com.chess4me.app.data.GamePosition
+import com.chess4me.app.data.GameVariation
 import com.chess4me.app.data.LoadedGame
 import com.chess4me.app.data.MoveReview
 import com.chess4me.app.data.PgnLoader
@@ -28,6 +33,8 @@ import com.chess4me.app.data.ReviewSummary
 import com.chess4me.app.data.SavedChessComGame
 import com.chess4me.app.data.StockfishEngine
 import com.chess4me.app.data.updateRecentGames
+import com.github.bhlangonijr.chesslib.Square
+import com.github.bhlangonijr.chesslib.move.Move
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,6 +57,10 @@ data class UiState(
     val recentGames: List<RecentGame> = emptyList(),
     val gameOpenVersion: Long = 0,
     val ply: Int = 0,
+    val variation: GameVariation? = null,
+    val selectedSquare: Square? = null,
+    val legalDestinations: Set<Square> = emptySet(),
+    val promotionMoves: List<Move> = emptyList(),
     val depth: Int = 14,
     val threads: Int = 2,
     val hashMb: Int = 64,
@@ -96,6 +107,19 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     private var activeReviewPgnFile: File? = null
     private var currentPgn: String? = null
     private var savedGamesJob: Job? = null
+    private var moveSoundId: Int = 0
+    private var takenSoundId: Int = 0
+    private var moveSoundLoaded = false
+    private var takenSoundLoaded = false
+    private val soundPool: SoundPool = SoundPool.Builder()
+        .setMaxStreams(2)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
+        .build()
 
     private val chessComPreferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -111,6 +135,16 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
         }
 
     init {
+        moveSoundId = soundPool.load(appContext, R.raw.piece_move, 1)
+        takenSoundId = soundPool.load(appContext, R.raw.piece_taken, 1)
+        soundPool.setOnLoadCompleteListener { _, sampleId, status ->
+            if (status == 0) {
+                when (sampleId) {
+                    moveSoundId -> moveSoundLoaded = true
+                    takenSoundId -> takenSoundLoaded = true
+                }
+            }
+        }
         chessComPreferences.registerOnSharedPreferenceChangeListener(chessComPreferenceListener)
         ChessComSyncScheduler.scheduleCleanup(appContext)
         try {
@@ -154,6 +188,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
                 _ui.update {
                     it.copy(showHome = false, showPgnDialog = false, gameOpenVersion = it.gameOpenVersion + 1)
                 }
+                if (_ui.value.liveAnalysis == null && !_ui.value.isReviewing) analyzeCurrent()
                 recordRecentGame(text, game)
                 return true
             }
@@ -209,8 +244,18 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
 
     fun showHome() = _ui.update { it.copy(showHome = true) }
 
+    fun pauseForPractice() {
+        liveJob?.cancel()
+        engine?.stop()
+        engine = null
+        _ui.update { it.copy(isAnalyzing = false) }
+    }
+
     fun resumeGame() {
-        if (_ui.value.game != null) _ui.update { it.copy(showHome = false) }
+        if (_ui.value.game != null) {
+            _ui.update { it.copy(showHome = false) }
+            if (_ui.value.liveAnalysis == null && !_ui.value.isReviewing) analyzeCurrent()
+        }
     }
 
     fun loadChessComGame(gameId: String): Boolean {
@@ -319,15 +364,145 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     }
 
     fun setPly(ply: Int) {
+        if (_ui.value.variation != null) return
         val game = _ui.value.game ?: return
         val clamped = ply.coerceIn(0, game.plies)
         if (clamped == _ui.value.ply) return
+        if (clamped > 0) {
+            playMoveSound(game.positions.getOrNull(clamped))
+        }
+        liveJob?.cancel()
         val known = _ui.value.analyses.getOrNull(clamped)
-        _ui.update { it.copy(ply = clamped, liveAnalysis = known) }
+        _ui.update { it.copy(ply = clamped, liveAnalysis = known, isAnalyzing = false) }
         if (known == null) analyzeCurrent()
     }
 
-    fun step(delta: Int) = setPly(_ui.value.ply + delta)
+    fun startVariation() {
+        val state = _ui.value
+        val game = state.game ?: return
+        if (state.variation != null || state.isReviewing) return
+        liveJob?.cancel()
+        _ui.update {
+            it.copy(
+                variation = GameVariation.start(game, state.ply),
+                selectedSquare = null,
+                legalDestinations = emptySet(),
+                promotionMoves = emptyList(),
+                liveAnalysis = state.liveAnalysis ?: state.analyses.getOrNull(state.ply),
+                isAnalyzing = false
+            )
+        }
+        if (_ui.value.liveAnalysis == null) analyzeCurrent()
+    }
+
+    fun exitVariation() {
+        if (_ui.value.variation == null) return
+        liveJob?.cancel()
+        val known = _ui.value.analyses.getOrNull(_ui.value.ply)
+        _ui.update {
+            it.copy(
+                variation = null,
+                selectedSquare = null,
+                legalDestinations = emptySet(),
+                promotionMoves = emptyList(),
+                liveAnalysis = known,
+                isAnalyzing = false
+            )
+        }
+        if (known == null) analyzeCurrent()
+    }
+
+    fun selectVariationSquare(square: Square) {
+        val state = _ui.value
+        val variation = state.variation ?: return
+        if (state.promotionMoves.isNotEmpty()) return
+        try {
+            val legalMoves = variation.legalMoves()
+            val choices = legalMoves.filter { it.from == state.selectedSquare && it.to == square }
+            if (choices.size > 1) {
+                _ui.update { it.copy(promotionMoves = choices) }
+            } else if (choices.size == 1) {
+                playVariationMove(choices.single())
+            } else {
+                val moves = if (square == state.selectedSquare) emptyList() else legalMoves.filter { it.from == square }
+                _ui.update {
+                    it.copy(
+                        selectedSquare = square.takeIf { moves.isNotEmpty() },
+                        legalDestinations = moves.mapTo(mutableSetOf()) { move -> move.to }
+                    )
+                }
+            }
+        } catch (error: IllegalStateException) {
+            _ui.update { it.copy(error = error.message) }
+        }
+    }
+
+    fun choosePromotion(move: Move) {
+        if (move in _ui.value.promotionMoves) playVariationMove(move)
+    }
+
+    fun cancelPromotion() {
+        _ui.update { it.copy(promotionMoves = emptyList()) }
+    }
+
+    private fun playVariationMove(move: Move) {
+        val variation = _ui.value.variation ?: return
+        try {
+            val next = variation.play(move)
+            liveJob?.cancel()
+            playMoveSound(next.game.positions.last())
+            _ui.update {
+                it.copy(
+                    variation = next,
+                    selectedSquare = null,
+                    legalDestinations = emptySet(),
+                    promotionMoves = emptyList(),
+                    liveAnalysis = null,
+                    isAnalyzing = false
+                )
+            }
+            analyzeCurrent()
+        } catch (error: IllegalArgumentException) {
+            _ui.update { it.copy(promotionMoves = emptyList(), error = error.message) }
+        } catch (error: IllegalStateException) {
+            _ui.update { it.copy(promotionMoves = emptyList(), error = error.message) }
+        }
+    }
+
+    fun undoVariation() {
+        val variation = _ui.value.variation ?: return
+        if (variation.moveCount == 0) return
+        liveJob?.cancel()
+        _ui.update {
+            it.copy(
+                variation = variation.undo(),
+                selectedSquare = null,
+                legalDestinations = emptySet(),
+                promotionMoves = emptyList(),
+                liveAnalysis = null,
+                isAnalyzing = false
+            )
+        }
+        analyzeCurrent()
+    }
+
+    internal fun playMoveSound(position: GamePosition?) {
+        val positionSan = position?.san
+        val isCapture = positionSan?.contains('x') == true
+        val soundId = if (isCapture) takenSoundId else moveSoundId
+        val isLoaded = if (isCapture) takenSoundLoaded else moveSoundLoaded
+        if (isLoaded && soundId != 0) {
+            soundPool.play(soundId, 1f, 1f, 1, 0, 1f)
+        }
+    }
+
+    fun step(delta: Int) {
+        if (_ui.value.variation != null) {
+            if (delta < 0) undoVariation()
+        } else {
+            setPly(_ui.value.ply + delta)
+        }
+    }
 
     fun toggleFlip() = _ui.update { it.copy(flipBoard = !it.flipBoard) }
 
@@ -380,21 +555,23 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
     }
 
     private fun analyzeCurrent() {
-        val game = _ui.value.game ?: return
-        if (_ui.value.isReviewing) return
+        val state = _ui.value
+        val variation = state.variation
+        val game = variation?.game ?: state.game ?: return
+        if (state.isReviewing) return
         liveJob?.cancel()
-        val ply = _ui.value.ply
-        val depth = _ui.value.depth
+        val ply = if (variation != null) game.plies else state.ply
+        val depth = state.depth
         liveJob = viewModelScope.launch {
             try {
                 val eng = ensureEngine()
                 _ui.update { it.copy(isAnalyzing = true, error = null) }
                 eng.start(_ui.value.threads, _ui.value.hashMb)
                 val result = eng.analyze(game.positionCommand(ply), depth)
-                if (_ui.value.ply == ply && !_ui.value.isReviewing) {
+                if (_ui.value.game === state.game && _ui.value.variation === variation &&
+                    (variation != null || _ui.value.ply == ply) && !_ui.value.isReviewing
+                ) {
                     _ui.update { it.copy(liveAnalysis = result, isAnalyzing = false) }
-                } else {
-                    _ui.update { it.copy(isAnalyzing = false) }
                 }
             } catch (e: CancellationException) {
                 // Ignore cancelled live analysis
@@ -411,7 +588,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
 
     fun startReview() {
         val game = _ui.value.game ?: return
-        if (_ui.value.isReviewing) return
+        if (_ui.value.isReviewing || _ui.value.variation != null) return
         liveJob?.cancel()
         val pgn = currentPgn
         if (pgn == null) {
@@ -566,6 +743,7 @@ class ReviewViewModel(private val context: Context) : ViewModel() {
         liveJob?.cancel()
         clearReviewObserver()
         engine?.stop()
+        soundPool.release()
         super.onCleared()
     }
 

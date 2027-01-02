@@ -79,6 +79,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,6 +125,20 @@ import kotlin.math.ceil
 fun ReviewScreen(viewModel: ReviewViewModel) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showPractice by rememberSaveable { mutableStateOf(false) }
+    if (showPractice) {
+        val factory = remember(context, viewModel) {
+            PracticeViewModel.Factory(context.applicationContext, viewModel::playMoveSound)
+        }
+        val practiceViewModel: PracticeViewModel = androidx.lifecycle.viewmodel.compose.viewModel(factory = factory)
+        PracticeScreen(
+            viewModel = practiceViewModel,
+            boardStyle = ui.boardStyle,
+            pieceStyle = ui.pieceStyle,
+            onExit = { showPractice = false }
+        )
+        return
+    }
     var pgnText by remember { mutableStateOf("") }
     var showFullscreenBoard by remember { mutableStateOf(false) }
     var showChessComImport by remember { mutableStateOf(false) }
@@ -233,6 +248,10 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                 HomeScreen(
                     recentGames = ui.recentGames,
                     canResume = game != null,
+                    onPractice = {
+                        viewModel.pauseForPractice()
+                        showPractice = true
+                    },
                     onResume = viewModel::resumeGame,
                     onImport = { viewModel.setShowPgnDialog(true) },
                     onChessCom = { showChessComImport = true },
@@ -313,12 +332,14 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
         }
 
         if (showFullscreenBoard) {
-            val game = ui.game
-            val position = game?.positions?.getOrNull(ui.ply)
+            val variation = ui.variation
+            val game = variation?.game ?: ui.game
+            val ply = if (variation != null) game?.plies ?: 0 else ui.ply
+            val position = game?.positions?.getOrNull(ply)
             if (position != null) {
-                val analysis = ui.liveAnalysis ?: ui.analyses.getOrNull(ui.ply)
+                val analysis = ui.liveAnalysis ?: if (variation == null) ui.analyses.getOrNull(ply) else null
                 val blunderSquare = if (
-                    ui.reviews.firstOrNull { it.ply == ui.ply }?.quality == MoveQuality.BLUNDER
+                    variation == null && ui.reviews.firstOrNull { it.ply == ply }?.quality == MoveQuality.BLUNDER
                 ) {
                     position.to
                 } else {
@@ -334,12 +355,33 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
                     showMoveArrows = ui.showMoveArrows,
                     boardStyle = ui.boardStyle,
                     pieceStyle = ui.pieceStyle,
-                    ply = ui.ply,
+                    ply = ply,
                     totalPlies = game.plies,
+                    minPly = variation?.anchorPly ?: 0,
+                    selectedSquare = ui.selectedSquare,
+                    legalDestinations = ui.legalDestinations,
+                    onSquareClick = if (variation != null) viewModel::selectVariationSquare else null,
                     onStep = viewModel::step,
                     onDismiss = { showFullscreenBoard = false }
                 )
             }
+        }
+
+        if (ui.promotionMoves.isNotEmpty()) {
+            AlertDialog(
+                onDismissRequest = viewModel::cancelPromotion,
+                title = { Text("Choose promotion") },
+                text = {
+                    Column {
+                        ui.promotionMoves.forEach { move ->
+                            TextButton(onClick = { viewModel.choosePromotion(move) }) {
+                                Text(move.promotion.pieceType.name.lowercase().replaceFirstChar { it.uppercase() })
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = viewModel::cancelPromotion) { Text("Cancel") } }
+            )
         }
 
         ui.error?.let { message ->
@@ -395,6 +437,7 @@ fun ReviewScreen(viewModel: ReviewViewModel) {
 private fun HomeScreen(
     recentGames: List<RecentGame>,
     canResume: Boolean,
+    onPractice: () -> Unit,
     onResume: () -> Unit,
     onImport: () -> Unit,
     onChessCom: () -> Unit,
@@ -430,6 +473,10 @@ private fun HomeScreen(
             color = Color(0xFFB4BAC6)
         )
         Spacer(Modifier.height(20.dp))
+        Button(onClick = onPractice, modifier = Modifier.fillMaxWidth()) {
+            Text("Practice")
+        }
+        Spacer(Modifier.height(6.dp))
         if (canResume) {
             OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
                 Text("Continue current review")
@@ -505,7 +552,7 @@ private fun HomeScreen(
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            "Step through moves, analyze any position, and get accuracy, best moves, and mistake classifications from the bundled Stockfish 19 UCI engine. The Ideas tab describes features of the suggested move. Works fully offline.",
+            "Practice from the starting position or step through a game and try legal variations. Analyze positions with the bundled Stockfish 19 UCI engine and get accuracy, best moves, and mistake classifications. Works fully offline.",
             fontSize = 12.sp,
             color = Color(0xFF8E96A5),
             textAlign = TextAlign.Center
@@ -522,14 +569,16 @@ private fun BoardColumn(
     landscape: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val game = ui.game ?: return
-    val pos = game.positions[ui.ply]
-    val analysis = ui.liveAnalysis ?: ui.analyses.getOrNull(ui.ply)
+    val variation = ui.variation
+    val game = variation?.game ?: ui.game ?: return
+    val ply = if (variation != null) game.plies else ui.ply
+    val pos = game.positions[ply]
+    val analysis = ui.liveAnalysis ?: if (variation == null) ui.analyses.getOrNull(ply) else null
     val eval = analysis?.whiteScore(pos.sideToMove)
     val bestMove = analysis?.bestMoveUci
-    val lastReview = ui.reviews.firstOrNull { it.ply == ui.ply }
+    val lastReview = if (variation == null) ui.reviews.firstOrNull { it.ply == ply } else null
     val blunderSquare = if (lastReview?.quality == MoveQuality.BLUNDER) pos.to else null
-    val material = ReviewEngine.materialAdvantage(game, ui.ply)
+    val material = ReviewEngine.materialAdvantage(game, ply)
     val whiteMat = if (material > 0) " (+$material)" else ""
     val blackMat = if (material < 0) " (+${-material})" else ""
 
@@ -588,6 +637,9 @@ private fun BoardColumn(
                 showMoveArrows = ui.showMoveArrows,
                 boardStyle = ui.boardStyle,
                 pieceStyle = ui.pieceStyle,
+                selectedSquare = ui.selectedSquare,
+                legalDestinations = ui.legalDestinations,
+                onSquareClick = if (variation != null) viewModel::selectVariationSquare else null,
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -633,7 +685,7 @@ private fun BoardColumn(
                 )
                 Spacer(Modifier.width(4.dp))
             }
-            val bestSan = bestMove?.let { ReviewEngine.bestMoveSan(game, ui.ply, it, pos.sideToMove) }
+            val bestSan = bestMove?.let { ReviewEngine.bestMoveSan(game, ply, it, pos.sideToMove) }
             val text = buildString {
                 if (bestSan != null) append("Best: $bestSan")
                 ui.liveAnalysis?.depth?.let { if (it > 0) append("  ·  d$it") }
@@ -652,70 +704,83 @@ private fun BoardColumn(
 
         Spacer(Modifier.height(if (landscape) 2.dp else 4.dp))
 
-        // Navigation
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = { viewModel.setPly(0) },
-                enabled = ui.ply > 0,
-                modifier = Modifier
-                    .size(if (landscape) 32.dp else 48.dp)
-                    .background(SurfaceElevated, RoundedCornerShape(50))
+        if (variation != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Default.FirstPage,
-                    contentDescription = "Start",
-                    tint = if (ui.ply > 0) Accent else Accent.copy(alpha = 0.35f)
-                )
+                Text("Variation · ${variation.moveCount} moves", color = Accent, fontSize = 12.sp)
+                TextButton(onClick = viewModel::undoVariation, enabled = variation.moveCount > 0) {
+                    Text("Undo")
+                }
+                TextButton(onClick = viewModel::exitVariation) { Text("Exit") }
             }
-            IconButton(
-                onClick = { viewModel.step(-1) },
-                enabled = ui.ply > 0,
-                modifier = Modifier
-                    .size(if (landscape) 32.dp else 48.dp)
-                    .background(SurfaceElevated, RoundedCornerShape(50))
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Previous",
-                    tint = if (ui.ply > 0) Accent else Accent.copy(alpha = 0.35f)
+                IconButton(
+                    onClick = { viewModel.setPly(0) },
+                    enabled = ui.ply > 0,
+                    modifier = Modifier
+                        .size(if (landscape) 32.dp else 48.dp)
+                        .background(SurfaceElevated, RoundedCornerShape(50))
+                ) {
+                    Icon(
+                        Icons.Default.FirstPage,
+                        contentDescription = "Start",
+                        tint = if (ui.ply > 0) Accent else Accent.copy(alpha = 0.35f)
+                    )
+                }
+                IconButton(
+                    onClick = { viewModel.step(-1) },
+                    enabled = ui.ply > 0,
+                    modifier = Modifier
+                        .size(if (landscape) 32.dp else 48.dp)
+                        .background(SurfaceElevated, RoundedCornerShape(50))
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Previous",
+                        tint = if (ui.ply > 0) Accent else Accent.copy(alpha = 0.35f)
+                    )
+                }
+                Text(
+                    text = "${ui.ply} / ${game.plies}",
+                    fontSize = 11.sp,
+                    color = Color(0xFFB4BAC6),
+                    modifier = Modifier.width(if (landscape) 48.dp else 56.dp),
+                    textAlign = TextAlign.Center
                 )
-            }
-            Text(
-                text = "${ui.ply} / ${game.plies}",
-                fontSize = 11.sp,
-                color = Color(0xFFB4BAC6),
-                modifier = Modifier.width(if (landscape) 48.dp else 56.dp),
-                textAlign = TextAlign.Center
-            )
-            IconButton(
-                onClick = { viewModel.step(1) },
-                enabled = ui.ply < game.plies,
-                modifier = Modifier
-                    .size(if (landscape) 32.dp else 48.dp)
-                    .background(SurfaceElevated, RoundedCornerShape(50))
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = "Next",
-                    tint = if (ui.ply < game.plies) Accent else Accent.copy(alpha = 0.35f)
-                )
-            }
-            IconButton(
-                onClick = { viewModel.setPly(game.plies) },
-                enabled = ui.ply < game.plies,
-                modifier = Modifier
-                    .size(if (landscape) 32.dp else 48.dp)
-                    .background(SurfaceElevated, RoundedCornerShape(50))
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.LastPage,
-                    contentDescription = "End",
-                    tint = if (ui.ply < game.plies) Accent else Accent.copy(alpha = 0.35f)
-                )
+                IconButton(
+                    onClick = { viewModel.step(1) },
+                    enabled = ui.ply < game.plies,
+                    modifier = Modifier
+                        .size(if (landscape) 32.dp else 48.dp)
+                        .background(SurfaceElevated, RoundedCornerShape(50))
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "Next",
+                        tint = if (ui.ply < game.plies) Accent else Accent.copy(alpha = 0.35f)
+                    )
+                }
+                IconButton(
+                    onClick = { viewModel.setPly(game.plies) },
+                    enabled = ui.ply < game.plies,
+                    modifier = Modifier
+                        .size(if (landscape) 32.dp else 48.dp)
+                        .background(SurfaceElevated, RoundedCornerShape(50))
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.LastPage,
+                        contentDescription = "End",
+                        tint = if (ui.ply < game.plies) Accent else Accent.copy(alpha = 0.35f)
+                    )
+                }
             }
         }
     }
@@ -730,6 +795,26 @@ private fun SidePanel(
 ) {
     val game = ui.game ?: return
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        val variation = ui.variation
+        if (variation != null) {
+            Text("Variation from ply ${variation.anchorPly}", color = Accent, fontWeight = FontWeight.Bold)
+            Text(
+                "Tap a piece, then a highlighted square. Exit to return to the original game.",
+                color = Color(0xFFB4BAC6),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                variation.game.positions.drop(variation.anchorPly + 1).forEach { position ->
+                    val side = if (position.playedBy == Side.WHITE) "White" else "Black"
+                    Text("$side: ${position.san}", color = Color.White, modifier = Modifier.padding(vertical = 3.dp))
+                }
+            }
+            return@Column
+        }
+        TextButton(onClick = viewModel::startVariation, enabled = !ui.isReviewing) {
+            Text("Try a variation")
+        }
         Row(Modifier.fillMaxWidth()) {
             ReviewTab.entries.forEach { tab ->
                 Tab(

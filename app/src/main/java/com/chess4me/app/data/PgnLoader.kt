@@ -129,7 +129,7 @@ object PgnLoader {
         )
     }
 
-    private fun snapshot(board: Board): List<List<Piece>> =
+    internal fun snapshot(board: Board): List<List<Piece>> =
         (8 downTo 1).map { rank ->
             ('a'..'h').map { file ->
                 board.getPiece(Square.fromValue("$file$rank".uppercase()))

@@ -3,6 +3,7 @@ package com.chess4me.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -363,6 +367,11 @@ fun BoardPanel(
     showMoveArrows: Boolean = true,
     boardStyle: BoardStyle = BoardStyle.CLASSIC,
     pieceStyle: PieceStyle = PieceStyle.CLASSIC,
+    showBestMoveSquares: Boolean = true,
+    showLastMoveSquares: Boolean = true,
+    selectedSquare: Square? = null,
+    legalDestinations: Set<Square> = emptySet(),
+    onSquareClick: ((Square) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val barWidth = 20.dp
@@ -393,6 +402,11 @@ fun BoardPanel(
                 showMoveArrows = showMoveArrows,
                 boardStyle = boardStyle,
                 pieceStyle = pieceStyle,
+                showBestMoveSquares = showBestMoveSquares,
+                showLastMoveSquares = showLastMoveSquares,
+                selectedSquare = selectedSquare,
+                legalDestinations = legalDestinations,
+                onSquareClick = onSquareClick,
                 modifier = Modifier.size(size)
             )
         }
@@ -433,6 +447,11 @@ private fun ChessBoard(
     showMoveArrows: Boolean,
     boardStyle: BoardStyle,
     pieceStyle: PieceStyle,
+    showBestMoveSquares: Boolean,
+    showLastMoveSquares: Boolean,
+    selectedSquare: Square?,
+    legalDestinations: Set<Square>,
+    onSquareClick: ((Square) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val ranks = if (flipped) (1..8) else (8 downTo 1)
@@ -440,11 +459,11 @@ private fun ChessBoard(
 
     // Note: position.from and position.to represent the move THAT LED TO this position
     // So they are correct for highlighting the last move played
-    val lastFrom = position.from?.let { displayCoords(it, flipped) }
-    val lastTo = position.to?.let { displayCoords(it, flipped) }
+    val lastFrom = position.from?.takeIf { showLastMoveSquares }?.let { displayCoords(it, flipped) }
+    val lastTo = position.to?.takeIf { showLastMoveSquares }?.let { displayCoords(it, flipped) }
     val blunder = blunderSquare?.let { displayCoords(it, flipped) }
-    val bestFrom = bestMoveUci?.let { uciToSquare(it, 0) }?.let { displayCoords(it, flipped) }
-    val bestTo = bestMoveUci?.let { uciToSquare(it, 1) }?.let { displayCoords(it, flipped) }
+    val bestFrom = bestMoveUci?.takeIf { showBestMoveSquares }?.let { uciToSquare(it, 0) }?.let { displayCoords(it, flipped) }
+    val bestTo = bestMoveUci?.takeIf { showBestMoveSquares }?.let { uciToSquare(it, 1) }?.let { displayCoords(it, flipped) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -466,6 +485,7 @@ private fun ChessBoard(
                 for ((row, rank) in ranks.withIndex()) {
                     Row(modifier = Modifier.weight(1f)) {
                         for ((col, file) in files.withIndex()) {
+                            val square = Square.fromValue("$file$rank".uppercase(Locale.ROOT))
                             val light = (row + col) % 2 == 0
                             val base = if (light) BoardLight else BoardDark
                             val isLast = (col to row) == lastFrom || (col to row) == lastTo
@@ -477,6 +497,7 @@ private fun ChessBoard(
                                     .fillMaxHeight()
                                     .background(
                                         when {
+                                            square == selectedSquare -> Accent.copy(alpha = 0.75f)
                                             isBlunder -> Color(MoveQuality.BLUNDER.color).copy(alpha = 0.72f)
                                             isBest -> BestMoveHighlight.copy(alpha = 0.55f)
                                             isLast -> LastMoveHighlight.copy(alpha = 0.72f)
@@ -484,9 +505,25 @@ private fun ChessBoard(
                                             else -> Color.Transparent
                                         }
                                     )
+                                    .then(
+                                        if (onSquareClick != null) {
+                                            Modifier
+                                                .semantics { contentDescription = "Square $file$rank" }
+                                                .clickable { onSquareClick(square) }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             ) {
                                 val piece = position.board[8 - rank][file - 'a']
                                 BoardPiece(piece, pieceStyle, flipped, Modifier.fillMaxSize())
+                                if (square in legalDestinations) {
+                                    Box(
+                                        Modifier.fillMaxSize(0.28f)
+                                            .align(Alignment.Center)
+                                            .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                                    )
+                                }
                                 if (col == 0) {
                                     Text(
                                         text = "$rank",
@@ -572,6 +609,10 @@ fun FullscreenBoardDialog(
     pieceStyle: PieceStyle,
     ply: Int,
     totalPlies: Int,
+    minPly: Int = 0,
+    selectedSquare: Square? = null,
+    legalDestinations: Set<Square> = emptySet(),
+    onSquareClick: ((Square) -> Unit)? = null,
     onStep: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -599,6 +640,11 @@ fun FullscreenBoardDialog(
                         showMoveArrows = showMoveArrows,
                         boardStyle = boardStyle,
                         pieceStyle = pieceStyle,
+                        showBestMoveSquares = true,
+                        showLastMoveSquares = true,
+                        selectedSquare = selectedSquare,
+                        legalDestinations = legalDestinations,
+                        onSquareClick = onSquareClick,
                         modifier = Modifier.size(boardSize)
                     )
                 }
@@ -609,7 +655,7 @@ fun FullscreenBoardDialog(
                 ) {
                     IconButton(
                         onClick = { onStep(-1) },
-                        enabled = ply > 0,
+                        enabled = ply > minPly,
                         modifier = Modifier
                             .size(48.dp)
                             .background(SurfaceElevated, RoundedCornerShape(50))
@@ -617,7 +663,7 @@ fun FullscreenBoardDialog(
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Previous move",
-                            tint = if (ply > 0) Accent else Accent.copy(alpha = 0.35f)
+                            tint = if (ply > minPly) Accent else Accent.copy(alpha = 0.35f)
                         )
                     }
                     Spacer(Modifier.weight(1f))

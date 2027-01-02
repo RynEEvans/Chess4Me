@@ -1,5 +1,6 @@
 package com.chess4me.app.data
 
+import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.move.Move
 import com.github.bhlangonijr.chesslib.move.MoveList
@@ -9,6 +10,26 @@ import kotlin.math.exp
 object ReviewEngine {
 
     private const val MATE_CAP = 1000
+
+    internal fun classifyMove(
+        ply: Int,
+        playedUci: String,
+        side: Side,
+        before: EngineAnalysis,
+        after: EngineAnalysis
+    ): MoveQuality? {
+        if (before.scoreCp == null && before.mateIn == null) return null
+        if (after.scoreCp == null && after.mateIn == null) return null
+        if (after.mateIn == 0) return MoveQuality.BEST
+        val beforeEval = before.whiteScore(side)
+        val nextSide = if (side == Side.WHITE) Side.BLACK else Side.WHITE
+        val afterEval = after.whiteScore(nextSide)
+        val sign = if (side == Side.WHITE) 1 else -1
+        return classify(
+            ply, mateAwareLoss(beforeEval, afterEval, sign), playedUci,
+            before.bestMoveUci, beforeEval, afterEval, sign
+        )
+    }
 
     /** Builds classifications and accuracy from one Stockfish analysis per position. */
     fun buildSummary(game: LoadedGame, analyses: List<EngineAnalysis>): ReviewSummary {
@@ -146,13 +167,12 @@ object ReviewEngine {
     /** Converts a UCI move from Stockfish into SAN for display in the UI. */
     fun bestMoveSan(game: LoadedGame, ply: Int, uci: String, sideToMove: Side): String? {
         return runCatching {
-            val ml = MoveList(
-                game.startFen ?: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-            )
-            for (i in 1..ply) {
-                val san = game.positions[i].san ?: return@runCatching null
-                ml.addSanMove(san)
+            val board = Board()
+            game.startFen?.let(board::loadFromFen)
+            for (uciMove in game.movesTo(ply)) {
+                if (!board.doMove(Move(uciMove, board.sideToMove))) return@runCatching null
             }
+            val ml = MoveList(board.fen)
             val from = uciToSquare(uci, 0)
             val to = uciToSquare(uci, 1)
             if (from == null || to == null || uci.length < 4) return@runCatching null
